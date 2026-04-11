@@ -16,7 +16,8 @@ int hev_config_init_from_str (const unsigned char *config_str,
 
 unsigned int hev_config_get_workers (void);
 
-const char *hev_config_get_listen_address (void);
+const char *hev_config_get_listen_address (unsigned int *count);
+const char *hev_config_get_listen_address_at (unsigned int index);
 const char *hev_config_get_listen_port (void);
 const char *hev_config_get_udp_listen_address (void);
 int hev_config_get_udp_listen_port_range (int *beg, int *num);

@@ -7,6 +7,7 @@
  ============================================================================
  */
 
+#include <string.h>
 #include <assert.h>
 #include <errno.h>
 #include <stdlib.h>
@@ -21,11 +22,20 @@
 #include "hev-misc.h"
 #include "hev-compat.h"
 #include "hev-config.h"
+#include "hev-config-const.h"
 #include "hev-logger.h"
 #include "hev-compiler.h"
 #include "hev-socks5-session.h"
 
 #include "hev-socks5-worker.h"
+
+typedef struct _HevSocks5WorkerTaskData HevSocks5WorkerTaskData;
+
+struct _HevSocks5WorkerTaskData
+{
+    HevSocks5Worker *worker;
+    int fd;
+};
 
 enum
 {
@@ -39,14 +49,16 @@ enum
 
 struct _HevSocks5Worker
 {
-    int fd;
+    int fds[HEV_CONFIG_MAX_LISTEN_ADDRESSES];
+    unsigned int fd_count;
     int event_fds[2];
 
     int run;
     atomic_int tsync;
 
     HevTask *task_event;
-    HevTask *task_worker;
+    HevTask *task_workers[HEV_CONFIG_MAX_LISTEN_ADDRESSES];
+    HevSocks5WorkerTaskData task_datas[HEV_CONFIG_MAX_LISTEN_ADDRESSES];
     HevList session_set;
     HevSocks5Authenticator *auth_curr;
     HevSocks5Authenticator *auth_next;
@@ -96,15 +108,15 @@ hev_socks5_session_task_entry (void *data)
 static void
 hev_socks5_worker_task_entry (void *data)
 {
+    HevSocks5WorkerTaskData *tdata = data;
     HevTask *task = hev_task_self ();
-    HevSocks5Worker *self = data;
+    HevSocks5Worker *self = tdata->worker;
     HevListNode *node;
     int stack_size;
-    int fd;
+    int fd = tdata->fd;
 
     LOG_D ("socks5 worker task run");
 
-    fd = self->fd;
     hev_task_add_fd (task, fd, POLLIN);
     stack_size = hev_config_get_misc_task_stack_size ();
 
@@ -167,6 +179,7 @@ hev_socks5_event_task_entry (void *data)
 {
     HevTask *task = hev_task_self ();
     HevSocks5Worker *self = data;
+    unsigned int i;
     int res;
 
     LOG_D ("socks5 event task run");
@@ -195,16 +208,21 @@ hev_socks5_event_task_entry (void *data)
     }
 
     WRITE_ONCE (self->run, 0);
-    hev_task_wakeup (self->task_worker);
+    for (i = 0; i < self->fd_count; i++)
+        hev_task_wakeup (self->task_workers[i]);
 
     hev_task_del_fd (task, self->event_fds[0]);
 }
 
 HevSocks5Worker *
-hev_socks5_worker_new (int fd)
+hev_socks5_worker_new (const int *fds, unsigned int fd_count)
 {
     HevSocks5Worker *self;
+    unsigned int i;
     int res;
+
+    if (!fds || fd_count == 0 || fd_count > HEV_CONFIG_MAX_LISTEN_ADDRESSES)
+        return NULL;
 
     self = hev_malloc0 (sizeof (HevSocks5Worker));
     if (!self)
@@ -212,7 +230,8 @@ hev_socks5_worker_new (int fd)
 
     LOG_D ("%p socks5 worker new", self);
 
-    self->fd = -1;
+    memset (self->fds, -1, sizeof (self->fds));
+    self->fd_count = fd_count;
     self->event_fds[0] = -1;
     self->event_fds[1] = -1;
 
@@ -223,19 +242,26 @@ hev_socks5_worker_new (int fd)
         goto exit;
     }
 
-    self->task_worker = hev_task_new (-1);
-    if (!self->task_worker) {
-        LOG_E ("socks5 worker task worker");
-        goto exit;
-    }
-
     self->task_event = hev_task_new (-1);
     if (!self->task_event) {
         LOG_E ("socks5 worker task event");
         goto exit;
     }
 
-    self->fd = fd;
+    for (i = 0; i < fd_count; i++) {
+        self->task_workers[i] = hev_task_new (-1);
+        if (!self->task_workers[i]) {
+            LOG_E ("socks5 worker task worker");
+            goto exit;
+        }
+
+        self->task_datas[i].worker = self;
+        self->task_datas[i].fd = fds[i];
+    }
+
+    for (i = 0; i < fd_count; i++)
+        self->fds[i] = fds[i];
+
     atomic_fetch_or (&self->tsync, SYNC_SEND);
 
     return self;
@@ -248,6 +274,8 @@ exit:
 void
 hev_socks5_worker_destroy (HevSocks5Worker *self)
 {
+    unsigned int i;
+
     LOG_D ("%p works worker destroy", self);
 
 retry:
@@ -261,13 +289,16 @@ retry:
     if (self->auth_next)
         hev_object_unref (HEV_OBJECT (self->auth_next));
 
-    if (self->task_worker)
-        hev_task_unref (self->task_worker);
     if (self->task_event)
         hev_task_unref (self->task_event);
 
-    if (self->fd >= 0)
-        hev_task_io_close (self->fd);
+    for (i = 0; i < self->fd_count; i++) {
+        if (self->task_workers[i])
+            hev_task_unref (self->task_workers[i]);
+        if (self->fds[i] >= 0)
+            hev_task_io_close (self->fds[i]);
+    }
+
     if (self->event_fds[0] >= 0)
         hev_task_io_close (self->event_fds[0]);
     if (self->event_fds[1] >= 0)
@@ -279,6 +310,8 @@ retry:
 void
 hev_socks5_worker_start (HevSocks5Worker *self)
 {
+    unsigned int i;
+
     LOG_D ("%p works worker start", self);
 
     if (atomic_fetch_and (&self->tsync, ~SYNC_STOP) & SYNC_STOP)
@@ -287,8 +320,12 @@ hev_socks5_worker_start (HevSocks5Worker *self)
     WRITE_ONCE (self->run, 1);
     hev_task_ref (self->task_event);
     hev_task_run (self->task_event, hev_socks5_event_task_entry, self);
-    hev_task_ref (self->task_worker);
-    hev_task_run (self->task_worker, hev_socks5_worker_task_entry, self);
+
+    for (i = 0; i < self->fd_count; i++) {
+        hev_task_ref (self->task_workers[i]);
+        hev_task_run (self->task_workers[i], hev_socks5_worker_task_entry,
+                      &self->task_datas[i]);
+    }
 }
 
 static void

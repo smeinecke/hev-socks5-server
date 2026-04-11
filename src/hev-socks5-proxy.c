@@ -56,6 +56,55 @@ static HevSocks5WorkerData *worker_list;
 static atomic_int reload_pending;
 static int reload_fds[2] = { -1, -1 };
 
+static int *
+hev_socks5_proxy_dup_listen_fds (HevSocketFactory *factory,
+                                 unsigned int *fd_count)
+{
+    unsigned int count;
+    unsigned int i;
+    int *fds;
+
+    count = hev_socket_factory_get_count (factory);
+    if (!count)
+        return NULL;
+
+    fds = hev_malloc0 (sizeof (int) * count);
+    if (!fds)
+        return NULL;
+
+    for (i = 0; i < count; i++) {
+        fds[i] = hev_socket_factory_get (factory, i);
+        if (fds[i] < 0) {
+            while (i > 0) {
+                i--;
+                hev_task_io_close (fds[i]);
+            }
+            hev_free (fds);
+            return NULL;
+        }
+    }
+
+    *fd_count = count;
+
+    return fds;
+}
+
+static void
+hev_socks5_proxy_free_listen_fds (int *fds, unsigned int fd_count)
+{
+    unsigned int i;
+
+    if (!fds)
+        return;
+
+    for (i = 0; i < fd_count; i++) {
+        if (fds[i] >= 0)
+            hev_task_io_close (fds[i]);
+    }
+
+    hev_free (fds);
+}
+
 static int
 hev_socks5_proxy_load_file (HevSocks5Authenticator *auth, const char *file)
 {
@@ -298,8 +347,10 @@ int
 hev_socks5_proxy_init (void)
 {
     HevSocketFactory *factory;
-    const char *listen_addr;
+    const char **addrs;
     const char *listen_port;
+    unsigned int addr_count = 0;
+    unsigned int addr_idx;
     int tcp_fastopen;
     int ipv6_only;
     int workers;
@@ -308,7 +359,7 @@ hev_socks5_proxy_init (void)
 
     LOG_D ("socks5 proxy init");
 
-    listen_addr = hev_config_get_listen_address ();
+    hev_config_get_listen_address (&addr_count);
     listen_port = hev_config_get_listen_port ();
     ipv6_only = hev_config_get_listen_ipv6_only ();
     tcp_fastopen = hev_config_get_tcp_fastopen ();
@@ -319,8 +370,23 @@ hev_socks5_proxy_init (void)
         return -1;
     }
 
-    factory = hev_socket_factory_new (listen_addr, listen_port, ipv6_only,
-                                      tcp_fastopen);
+    if (!addr_count) {
+        LOG_E ("socks5 proxy listen addresses");
+        goto exit;
+    }
+
+    addrs = hev_malloc0 (sizeof (const char *) * addr_count);
+    if (!addrs) {
+        LOG_E ("socks5 proxy addresses alloc");
+        goto exit;
+    }
+
+    for (addr_idx = 0; addr_idx < addr_count; addr_idx++)
+        addrs[addr_idx] = hev_config_get_listen_address_at (addr_idx);
+
+    factory = hev_socket_factory_new (addrs, addr_count, listen_port,
+                                      ipv6_only, tcp_fastopen);
+    hev_free (addrs);
     if (!factory) {
         LOG_E ("socks5 proxy socket factory");
         goto exit;
@@ -345,20 +411,22 @@ hev_socks5_proxy_init (void)
 
     for (i = 0; i < workers; i++) {
         HevSocks5Worker *worker;
-        int fd;
+        unsigned int fd_count = 0;
+        int *fds;
 
-        fd = hev_socket_factory_get (factory);
-        if (fd < 0) {
+        fds = hev_socks5_proxy_dup_listen_fds (factory, &fd_count);
+        if (!fds) {
             LOG_E ("socks5 proxy socket factory get");
             goto exit;
         }
 
-        worker = hev_socks5_worker_new (fd);
+        worker = hev_socks5_worker_new (fds, fd_count);
         if (!worker) {
             LOG_E ("socks5 proxy worker %d", i);
-            hev_task_io_close (fd);
+            hev_socks5_proxy_free_listen_fds (fds, fd_count);
             goto exit;
         }
+        hev_free (fds);
         worker_list[i].worker = worker;
 
         /* Skip worker 0 */

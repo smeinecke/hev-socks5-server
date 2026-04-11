@@ -17,4 +17,6 @@
 #define TASK_STACK_SIZE (8192)
 #define UDP_BUF_SIZE (1500)
 
+#define HEV_CONFIG_MAX_LISTEN_ADDRESSES (16)
+
 #endif /* __HEV_CONFIG_CONST_H__ */

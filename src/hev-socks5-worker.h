@@ -14,7 +14,7 @@
 
 typedef struct _HevSocks5Worker HevSocks5Worker;
 
-HevSocks5Worker *hev_socks5_worker_new (int fd);
+HevSocks5Worker *hev_socks5_worker_new (const int *fds, unsigned int fd_count);
 void hev_socks5_worker_destroy (HevSocks5Worker *self);
 
 void hev_socks5_worker_start (HevSocks5Worker *self);
