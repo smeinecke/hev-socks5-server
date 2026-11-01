@@ -19,6 +19,7 @@ on:
         options:
           - 'amd64'
           - 'arm64'
+          - 'armel'
         required: true
 
 jobs:
@@ -38,6 +39,19 @@ jobs:
             echo "Supported flavors:"
             cat .github/supported-releases.txt
             exit 1
+          fi
+      - name: Validate Architecture
+        run: |
+          set -eu
+          # armel only exists in Debian <= bookworm
+          if [ "${{ inputs.arch }}" = "armel" ]; then
+            case "${{ inputs.flavor }}" in
+              debian:buster|debian:bullseye|debian:bookworm) ;;
+              *)
+                echo "armel is not available for ${{ inputs.flavor }}"
+                exit 1
+                ;;
+            esac
           fi
       - name: Extract OS Flavor and Version
         run: |
@@ -76,8 +90,8 @@ jobs:
               fi
             fi
 
-            if [ "$arch" = "arm64" ]; then
-              dpkg --add-architecture arm64
+            if [ "$arch" != "amd64" ]; then
+              dpkg --add-architecture "$arch"
               apt-get update
             fi
 
