@@ -1,4 +1,5 @@
 """Base class of the functional tests."""
+import os
 import unittest
 
 from . import client, config
@@ -42,9 +43,10 @@ class ServerTestCase(unittest.TestCase):
             f.write(text)
         return path
 
-    def server(self, wait=True, extra_args=(), raw=None, **over):
+    def server(self, wait=True, extra_args=(), raw=None, confd=None, **over):
         """Start the server.  ``over`` overrides config sections, e.g.
-        ``self.server(main={'workers': 4}, auth=None)``."""
+        ``self.server(main={'workers': 4}, auth=None)``.  ``confd`` is an
+        optional dict of override file names to YAML text."""
         cfg = config.build(self.bed, **over)
         if raw is not None:
             path = self.write_file("server.yml", raw)
@@ -52,6 +54,12 @@ class ServerTestCase(unittest.TestCase):
         else:
             path = self.write_file("server.yml", config.dump(cfg))
             port = int(cfg["main"]["port"]) if "main" in cfg else None
+        if confd:
+            confd_path = os.path.splitext(path)[0] + ".d"
+            os.makedirs(confd_path, exist_ok=True)
+            for name, text in confd.items():
+                with open(os.path.join(confd_path, name), "w") as f:
+                    f.write(text)
         pid_file = cfg.get("misc", {}).get("pid-file")
         proc = self.bed.start_server(path, extra_args, wait=wait, port=port,
                                      pid_file=pid_file)

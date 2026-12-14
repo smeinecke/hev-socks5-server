@@ -44,6 +44,11 @@ class AuthTest(ServerTestCase):
         self.server(auth={"username": "alice", "password": "s3cret"})
         self.assertRejected(self.connect, self.t4, self.bed.P_ECHO)
 
+    def test_socks4_does_not_bypass_auth(self):
+        self.server(auth={"username": "alice", "password": "s3cret"})
+        self.assertRejected(client.socks4_connect, self.proxy, self.t4,
+                            self.bed.P_ECHO)
+
     def test_anonymous_method_not_accepted_when_auth_is_on(self):
         self.server(auth={"username": "alice", "password": "s3cret"})
         s = client.tcp_connect(*self.proxy)
@@ -112,6 +117,23 @@ class AuthFileTest(ServerTestCase):
         self.assertTrue(self.echo_ok("tom", "pass"))
         self.assertRejected(self.connect, self.t4, self.bed.P_ECHO,
                             user="inline", pw="pw")
+
+    def test_invalid_mark_rejects_auth_file_entry(self):
+        self.server_with("tom pass nothex\n")
+        self.assertRejected(self.connect, self.t4, self.bed.P_ECHO,
+                            user="tom", pw="pass")
+
+    def test_file_credentials_length_limit(self):
+        user = "u" * 255
+        self.server_with(user + " pass\n")
+        self.assertTrue(self.echo_ok(user, "pass"))
+
+    def test_too_long_file_credentials_rejected(self):
+        user = "u" * 256
+        self.server_with(user + " pass\n")
+        self.assertRejected(self.connect, self.t4, self.bed.P_ECHO,
+                            user=user[:-1], pw="pass")
+
 
     def test_reload_with_sigusr1(self):
         srv, path = self.server_with(self.USERS)

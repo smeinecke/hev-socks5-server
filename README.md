@@ -2,7 +2,7 @@
 
 [![status](https://github.com/heiher/hev-socks5-server/actions/workflows/ci.yml/badge.svg?branch=main&event=push)](https://github.com/heiher/hev-socks5-server)
 
-HevSocks5Server is a simple, lightweight socks5 server.
+HevSocks5Server is a simple, lightweight SOCKS4/SOCKS4a/SOCKS5 server.
 
 For more infos, see https://github.com/heiher/hev-socks5-server
 
@@ -157,19 +157,28 @@ Files must end with `.yml` or `.yaml`. Sorting is lexicographic, so use
 zero-padded prefixes like `00-`, `01-`, `02-` to control the order.
 
 Each conf.d file uses the same YAML format as the main config. Later files
-replace earlier values. Optional settings can be disabled by setting them to
-an empty value or `null` (for example `log-file: null`); required settings
-(`workers`, `port`, `listen-address`) cannot be removed through conf.d.
+replace earlier values. Optional address, path, interface, and authentication
+settings can be disabled by setting them to an empty value or `null` (for
+example `log-file: null`); required settings (`workers`, `port`,
+`listen-address`) cannot be removed through conf.d. The family-specific
+`bind-address-v4` and `bind-address-v6` keys override `bind-address` for
+their address family, including when they are set in different files.
+Numeric and enumerated settings should be reset by writing the desired value
+explicitly.
 
 ### Authentication file
 
 ```
-<USERNAME> <SPACE> <PASSWORD> <SPACE> <MARK> <LF>
+<USERNAME> <SPACE> <PASSWORD> [<SPACE> <MARK>] <LF>
 ```
 
 - USERNAME: A string of up to 255 characters
 - PASSWORD: A string of up to 255 characters
-- MARK: Hexadecimal
+- MARK: Optional hexadecimal socket mark
+
+SOCKS4 and SOCKS4a have no standard username/password authentication mechanism.
+When authentication is configured, SOCKS4/SOCKS4a connections are rejected and
+SOCKS5 authentication is required.
 
 ### Run
 

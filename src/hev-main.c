@@ -33,7 +33,7 @@
 static void
 show_version (void)
 {
-    printf ("Version: %u.%u.%u %s\n", MAJOR_VERSION, MINOR_VERSION,
+    printf ("Version: %d.%d.%d %s\n", MAJOR_VERSION, MINOR_VERSION,
             MICRO_VERSION, COMMIT_ID);
 }
 
@@ -42,7 +42,7 @@ show_help (const char *self_path)
 {
     printf ("Usage: %s [OPTIONS] CONFIG_PATH [CONF.D_PATH]\n", self_path);
     printf ("\n");
-    printf ("A high-performance SOCKS5 proxy server.\n");
+    printf ("A high-performance SOCKS4/SOCKS4a/SOCKS5 proxy server.\n");
     printf ("\n");
     printf ("Options:\n");
     printf ("  -h, --help       Show this help message and exit\n");
@@ -51,11 +51,10 @@ show_help (const char *self_path)
     printf ("Configuration file (YAML format):\n");
     printf ("\n");
     printf ("  main:\n");
+    printf ("    workers               Number of worker threads (required)\n");
+    printf ("    port                  Listen port (required)\n");
     printf (
-        "    workers               Number of worker threads (default: 4)\n");
-    printf ("    port                  Listen port (default: 1080)\n");
-    printf (
-        "    listen-address        Listen address(es), ipv4|ipv6 (default: '::')\n");
+        "    listen-address        Listen address(es), ipv4|ipv6 (required)\n");
     printf (
         "    udp-port              UDP listen port, 0 for random (default: 0)\n");
     printf ("    udp-listen-address    UDP listen address (default: '::')\n");
@@ -77,7 +76,7 @@ show_help (const char *self_path)
     printf ("\n");
     printf ("  auth:\n");
     printf (
-        "    file                  Path to auth file (username:password format)\n");
+        "    file                  Path to auth file (username password [mark])\n");
     printf ("    username              Authentication username\n");
     printf ("    password              Authentication password\n");
     printf ("\n");
@@ -97,13 +96,13 @@ show_help (const char *self_path)
     printf (
         "    udp-read-write-timeout  UDP read/write timeout in ms (default: 60000)\n");
     printf (
-        "    log-file              Log output: stdout, stderr, or file path\n");
+        "    log-file              Log output: null, stdout, stderr, or file path\n");
     printf (
         "    log-level             Log level: debug, info, warn, error (default: warn)\n");
     printf (
         "    pid-file              PID file path (enables daemon mode if set)\n");
     printf (
-        "    limit-nofile          Rlimit for open files (default: system default)\n");
+        "    limit-nofile          Rlimit for open files (default: 65535)\n");
     printf ("\n");
     printf ("Optional conf.d directory:\n");
     printf ("  If CONF.D_PATH is given, all *.yml / *.yaml files in that\n");
@@ -118,7 +117,7 @@ show_help (const char *self_path)
     printf ("  %s /etc/hev-socks5-server.yml /etc/hev-socks5-server.d\n",
             self_path);
     printf ("\n");
-    printf ("Version: %u.%u.%u %s\n", MAJOR_VERSION, MINOR_VERSION,
+    printf ("Version: %d.%d.%d %s\n", MAJOR_VERSION, MINOR_VERSION,
             MICRO_VERSION, COMMIT_ID);
 }
 

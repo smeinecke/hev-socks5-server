@@ -60,6 +60,9 @@ Example:
 Reload authentication without restart:
   killall -SIGUSR1 hev-socks5-server
 
+SOCKS4 and SOCKS4a do not support standard username/password authentication.
+When authentication is configured, SOCKS4/SOCKS4a connections are rejected.
+
 Logging
 -------
 By default, logs go to stderr and are captured by systemd journal:

@@ -181,6 +181,30 @@ def connect(proxy, host, port, **kw):
     return open_session(proxy, CMD_CONNECT, host, port, **kw)[0]
 
 
+def socks4_connect(proxy, host, port, timeout=10.0, user=b""):
+    """Open a TCP connection with a SOCKS4 or SOCKS4a CONNECT request."""
+    try:
+        addr = socket.inet_pton(socket.AF_INET, host)
+        suffix = b""
+    except OSError:
+        if ":" in host:
+            raise ProtoError("SOCKS4 does not support IPv6 literals")
+        addr = b"\x00\x00\x00\x01"
+        suffix = host.encode() + b"\x00"
+
+    s = tcp_connect(proxy[0], proxy[1], timeout)
+    try:
+        s.sendall(b"\x04\x01" + struct.pack(">H", port) + addr + user +
+                  b"\x00" + suffix)
+        rep = recv_exact(s, 8)
+        if rep[0] != 0 or rep[1] != 90:
+            raise ReplyError(rep[1])
+        return s
+    except BaseException:
+        s.close()
+        raise
+
+
 # ----------------------------------------------------------------- UDP
 
 def _is_any(host):

@@ -7,7 +7,9 @@
  ============================================================================
  */
 
+#include <ctype.h>
 #include <errno.h>
+#include <limits.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <signal.h>
@@ -105,12 +107,52 @@ hev_socks5_proxy_free_listen_fds (int *fds, unsigned int fd_count)
     hev_free (fds);
 }
 
+static char *
+hev_socks5_proxy_auth_token (char **pos)
+{
+    char *start;
+    char *p = *pos;
+
+    while (isspace ((unsigned char)*p))
+        p++;
+    if ('\0' == *p) {
+        *pos = p;
+        return NULL;
+    }
+
+    start = p;
+    while (*p && !isspace ((unsigned char)*p))
+        p++;
+    if (*p)
+        *p++ = '\0';
+    *pos = p;
+
+    return start;
+}
+
+static int
+hev_socks5_proxy_parse_mark (const char *value, unsigned int *mark)
+{
+    unsigned long parsed;
+    char *end;
+
+    if (!value || '-' == value[0] || '+' == value[0])
+        return -1;
+
+    errno = 0;
+    parsed = strtoul (value, &end, 16);
+    if (errno || end == value || '\0' != *end || parsed > UINT_MAX)
+        return -1;
+
+    *mark = (unsigned int)parsed;
+    return 0;
+}
+
 static int
 hev_socks5_proxy_load_file (HevSocks5Authenticator *auth, const char *file)
 {
     char *line = NULL;
     size_t len = 0;
-    ssize_t nread;
     FILE *fp;
 
     fp = fopen (file, "r");
@@ -119,23 +161,33 @@ hev_socks5_proxy_load_file (HevSocks5Authenticator *auth, const char *file)
         return -1;
     }
 
-    while ((nread = getline (&line, &len, fp)) != -1) {
+    while (getline (&line, &len, fp) != -1) {
         HevSocks5UserMark *user;
         unsigned int nlen;
         unsigned int plen;
-        char name[256];
-        char pass[256];
-        long mark = 0;
+        unsigned int mark = 0;
+        char *cursor = line;
+        char *mark_text;
+        char *name;
+        char *pass;
         int res;
 
-        res = sscanf (line, "%255s %255s %lx\n", name, pass, &mark);
-        if (res < 2) {
+        name = hev_socks5_proxy_auth_token (&cursor);
+        pass = hev_socks5_proxy_auth_token (&cursor);
+        mark_text = hev_socks5_proxy_auth_token (&cursor);
+        if (!name || !pass || hev_socks5_proxy_auth_token (&cursor) ||
+            (mark_text && hev_socks5_proxy_parse_mark (mark_text, &mark) < 0)) {
             LOG_E ("socks5 proxy user/pass format");
             continue;
         }
 
         nlen = strlen (name);
         plen = strlen (pass);
+        if (nlen > 255 || plen > 255) {
+            LOG_E ("socks5 proxy user/pass too long");
+            continue;
+        }
+
         user = hev_socks5_user_mark_new (name, nlen, pass, plen, mark);
         if (!user) {
             LOG_E ("socks5 proxy user new");
@@ -182,6 +234,11 @@ hev_socks5_proxy_load (void)
         }
     } else {
         HevSocks5UserMark *user;
+
+        if (!name || !pass) {
+            hev_object_unref (HEV_OBJECT (auth));
+            return -1;
+        }
 
         user = hev_socks5_user_mark_new (name, strlen (name), pass,
                                          strlen (pass), 0);

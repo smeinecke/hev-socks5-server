@@ -44,6 +44,42 @@ class CommandLineTest(ServerTestCase):
             "no workers": "main:\n  port: 1080\n  listen-address: '::'\n",
             "no port": "main:\n  workers: 1\n  listen-address: '::'\n",
             "no address": "main:\n  workers: 1\n  port: 1080\n",
+            "incomplete auth":
+                "main:\n  workers: 1\n  port: 1080\n  listen-address: '::'\n"
+                "auth:\n  username: alice\n",
+            "overlong username":
+                "main:\n  workers: 1\n  port: 1080\n  listen-address: '::'\n"
+                "auth:\n  username: " + "u" * 256 + "\n  password: pw\n",
+            "invalid workers":
+                "main:\n  workers: nope\n  port: 1080\n"
+                "  listen-address: '::'\n",
+            "invalid mark":
+                "main:\n  workers: 1\n  port: 1080\n  listen-address: '::'\n"
+                "  mark: nothex\n",
+            "invalid udp port":
+                "main:\n  workers: 1\n  port: 1080\n  listen-address: '::'\n"
+                "  udp-port: not-a-port\n",
+            "overlong port":
+                "main:\n  workers: 1\n  port: 0001080x\n"
+                "  listen-address: '::'\n",
+            "invalid timeout":
+                "main:\n  workers: 1\n  port: 1080\n  listen-address: '::'\n"
+                "misc:\n  connect-timeout: nope\n",
+            "invalid boolean":
+                "main:\n  workers: 1\n  port: 1080\n  listen-address: '::'\n"
+                "  tcp-fastopen: maybe\n",
+            "invalid address type":
+                "main:\n  workers: 1\n  port: 1080\n  listen-address: '::'\n"
+                "  domain-address-type: ipv7\n",
+            "invalid log level":
+                "main:\n  workers: 1\n  port: 1080\n  listen-address: '::'\n"
+                "misc:\n  log-level: verbose\n",
+            "zero udp copy buffers":
+                "main:\n  workers: 1\n  port: 1080\n  listen-address: '::'\n"
+                "misc:\n  udp-copy-buffer-nums: 0\n",
+            "huge udp copy buffers":
+                "main:\n  workers: 1\n  port: 1080\n  listen-address: '::'\n"
+                "misc:\n  udp-copy-buffer-nums: 1000000000\n",
         }
         for name, text in cases.items():
             with self.subTest(name):

@@ -44,6 +44,15 @@ class ConnectTest(ServerTestCase):
         finally:
             s.close()
 
+    def test_socks4a_connect(self):
+        self.server()
+        s = client.socks4_connect(self.proxy, self.bed.name_v4,
+                                  self.bed.P_ECHO)
+        try:
+            self.assertTrue(client.tcp_echo(s, 1000))
+        finally:
+            s.close()
+
     def test_client_over_ipv6(self):
         # the proxy is reached over IPv6, the target over both families
         for host in (self.t4, self.t6):

@@ -14,6 +14,7 @@
 #include <strings.h>
 #endif
 #include <errno.h>
+#include <limits.h>
 #include <stdatomic.h>
 #include <hev-sys.h>
 
@@ -41,6 +42,8 @@ static char listen_port[8];
 static char udp_listen_address[256];
 static char udp_public_address[2][256];
 static char bind_address[2][256];
+static char bind_address_base[256];
+static char bind_address_family[2][256];
 static char bind_interface[256];
 static char auth_file[1024];
 static char username[256];
@@ -62,6 +65,132 @@ static int addr_family;
 static unsigned int socket_mark;
 static int tcp_fastopen;
 
+static const char *
+hev_config_scalar_value (yaml_node_t *node)
+{
+    const char *value = (const char *)node->data.scalar.value;
+
+    if (YAML_PLAIN_SCALAR_STYLE == node->data.scalar.style &&
+        (0 == strcasecmp (value, "null") || 0 == strcmp (value, "~") ||
+         '\0' == value[0]))
+        return "";
+
+    return value;
+}
+
+static int
+hev_config_parse_unsigned_value (const char *key, const char *value, int base,
+                                 unsigned long max, unsigned long *result)
+{
+    unsigned long parsed;
+    char *end;
+
+    if ('\0' == value[0] || '-' == value[0])
+        goto invalid;
+
+    errno = 0;
+    parsed = strtoul (value, &end, base);
+    if (errno || end == value || '\0' != *end || parsed > max)
+        goto invalid;
+
+    *result = parsed;
+    return 0;
+
+invalid:
+    fprintf (stderr, "Error: Invalid numeric value '%s' for '%s'\n", value,
+             key);
+    return -1;
+}
+
+static int
+hev_config_parse_int_value (const char *key, const char *value, int *result)
+{
+    unsigned long parsed;
+
+    if (hev_config_parse_unsigned_value (key, value, 10, INT_MAX, &parsed) < 0)
+        return -1;
+
+    *result = (int)parsed;
+    return 0;
+}
+
+static int
+hev_config_copy_value (char *dst, size_t dst_size, const char *value,
+                       const char *key)
+{
+    size_t len = strlen (value);
+
+    if (len >= dst_size) {
+        fprintf (stderr, "Error: Value for '%s' is too long\n", key);
+        return -1;
+    }
+
+    memcpy (dst, value, len);
+    dst[len] = '\0';
+    return 0;
+}
+
+static int
+hev_config_parse_bool_value (const char *key, const char *value, int *result)
+{
+    if ('\0' == value[0] || 0 == strcasecmp (value, "false")) {
+        *result = 0;
+        return 0;
+    }
+    if (0 == strcasecmp (value, "true")) {
+        *result = 1;
+        return 0;
+    }
+
+    fprintf (stderr, "Error: Invalid boolean value '%s' for '%s'\n", value,
+             key);
+    return -1;
+}
+
+static int
+hev_config_parse_udp_port_range (const char *value, unsigned int *beg,
+                                 unsigned int *mod)
+{
+    unsigned long beg_ul;
+    unsigned long end_ul;
+    char *end;
+
+    if ('\0' == value[0] || '-' == value[0])
+        goto invalid;
+
+    errno = 0;
+    beg_ul = strtoul (value, &end, 10);
+    if (errno || end == value)
+        goto invalid;
+
+    end_ul = beg_ul;
+    if ('-' == *end) {
+        const char *end_value = end + 1;
+        char *tail;
+
+        if ('\0' == end_value[0] || '-' == end_value[0])
+            goto invalid;
+        errno = 0;
+        end_ul = strtoul (end_value, &tail, 10);
+        if (errno || tail == end_value || '\0' != *tail)
+            goto invalid;
+    } else if ('\0' != *end) {
+        goto invalid;
+    }
+
+    if (beg_ul > 65535 || end_ul > 65535 || beg_ul > end_ul ||
+        (0 == beg_ul && beg_ul != end_ul))
+        goto invalid;
+
+    *beg = (unsigned int)beg_ul;
+    *mod = (unsigned int)(end_ul - beg_ul + 1);
+    return 0;
+
+invalid:
+    fprintf (stderr, "Error: Invalid main.udp-port value '%s'\n", value);
+    return -1;
+}
+
 static int
 hev_config_parse_listen_address_node (yaml_document_t *doc, yaml_node_t *node)
 {
@@ -72,14 +201,19 @@ hev_config_parse_listen_address_node (yaml_document_t *doc, yaml_node_t *node)
     if (YAML_SCALAR_NODE == node->type) {
         if (listen_address_count >= HEV_CONFIG_MAX_LISTEN_ADDRESSES) {
             fprintf (stderr,
-                     "Error: main.listen-address supports at most %u values\n",
+                     "Error: main.listen-address supports at most %d values\n",
                      HEV_CONFIG_MAX_LISTEN_ADDRESSES);
             return -1;
         }
 
-        strncpy (listen_addresses[listen_address_count],
-                 (const char *)node->data.scalar.value, 255);
-        listen_addresses[listen_address_count][255] = '\0';
+        const char *value = hev_config_scalar_value (node);
+
+        if ('\0' == value[0])
+            return -1;
+        if (hev_config_copy_value (listen_addresses[listen_address_count],
+                                   sizeof (listen_addresses[0]), value,
+                                   "main.listen-address") < 0)
+            return -1;
         listen_address_count++;
         return 0;
     }
@@ -96,14 +230,19 @@ hev_config_parse_listen_address_node (yaml_document_t *doc, yaml_node_t *node)
             if (listen_address_count >= HEV_CONFIG_MAX_LISTEN_ADDRESSES) {
                 fprintf (
                     stderr,
-                    "Error: main.listen-address supports at most %u values\n",
+                    "Error: main.listen-address supports at most %d values\n",
                     HEV_CONFIG_MAX_LISTEN_ADDRESSES);
                 return -1;
             }
 
-            strncpy (listen_addresses[listen_address_count],
-                     (const char *)val_node->data.scalar.value, 255);
-            listen_addresses[listen_address_count][255] = '\0';
+            const char *value = hev_config_scalar_value (val_node);
+
+            if ('\0' == value[0])
+                return -1;
+            if (hev_config_copy_value (listen_addresses[listen_address_count],
+                                       sizeof (listen_addresses[0]), value,
+                                       "main.listen-address") < 0)
+                return -1;
             listen_address_count++;
         }
         if (listen_address_count == 0)
@@ -162,11 +301,16 @@ hev_config_parse_main (yaml_document_t *doc, yaml_node_t *base)
         /* All other values must be scalars */
         if (YAML_SCALAR_NODE != node->type)
             break;
-        value = (const char *)node->data.scalar.value;
+        value = hev_config_scalar_value (node);
 
-        if (0 == strcmp (key, "workers"))
-            workers = strtoul (value, NULL, 10);
-        else if (0 == strcmp (key, "port"))
+        if (0 == strcmp (key, "workers")) {
+            unsigned long parsed;
+
+            if (hev_config_parse_unsigned_value (key, value, 10, UINT_MAX,
+                                                 &parsed) < 0)
+                return -1;
+            workers = parsed;
+        } else if (0 == strcmp (key, "port"))
             port = value;
         else if (0 == strcmp (key, "udp-port"))
             udp_port = value;
@@ -176,9 +320,10 @@ hev_config_parse_main (yaml_document_t *doc, yaml_node_t *base)
             udp_addr4 = value;
         else if (0 == strcmp (key, "udp-public-address-v6"))
             udp_addr6 = value;
-        else if (0 == strcmp (key, "listen-ipv6-only"))
-            listen_ipv6_only = (0 == strcasecmp (value, "true")) ? 1 : 0;
-        else if (0 == strcmp (key, "bind-address"))
+        else if (0 == strcmp (key, "listen-ipv6-only")) {
+            if (hev_config_parse_bool_value (key, value, &listen_ipv6_only) < 0)
+                return -1;
+        } else if (0 == strcmp (key, "bind-address"))
             bind_saddr = value;
         else if (0 == strcmp (key, "bind-address-v4"))
             bind_saddr4 = value;
@@ -194,57 +339,80 @@ hev_config_parse_main (yaml_document_t *doc, yaml_node_t *base)
             tfso = value;
     }
 
-    if (port)
-        strncpy (listen_port, port, 8 - 1);
+    if (port && hev_config_copy_value (listen_port, sizeof (listen_port), port,
+                                       "main.port") < 0)
+        return -1;
 
     if (udp_port) {
-        unsigned int beg = 0, end = 0;
+        unsigned int beg = 0, mod = 0;
 
-        sscanf (udp_port, "%u-%u", &beg, &end);
-        if (end && beg > end) {
-            fprintf (
-                stderr,
-                "Error: Invalid main.udp-port range (start must be <= end)\n");
+        if (hev_config_parse_udp_port_range (udp_port, &beg, &mod) < 0)
             return -1;
-        }
-        if (end == 0)
-            end = beg;
 
         udp_listen_port_beg = beg;
-        udp_listen_port_mod = end - beg + 1;
+        udp_listen_port_mod = mod;
     }
 
-    if (udp_addr)
-        strncpy (udp_listen_address, udp_addr, 256 - 1);
-    if (udp_addr4)
-        strncpy (udp_public_address[0], udp_addr4, 256 - 1);
-    if (udp_addr6)
-        strncpy (udp_public_address[1], udp_addr6, 256 - 1);
+    if (udp_addr &&
+        hev_config_copy_value (udp_listen_address, sizeof (udp_listen_address),
+                               udp_addr, "main.udp-listen-address") < 0)
+        return -1;
+    if (udp_addr4 && hev_config_copy_value (
+                         udp_public_address[0], sizeof (udp_public_address[0]),
+                         udp_addr4, "main.udp-public-address-v4") < 0)
+        return -1;
+    if (udp_addr6 && hev_config_copy_value (
+                         udp_public_address[1], sizeof (udp_public_address[1]),
+                         udp_addr6, "main.udp-public-address-v6") < 0)
+        return -1;
 
-    if (bind_saddr4 && bind_saddr4[0] != '\0')
-        strncpy (bind_address[0], bind_saddr4, 256 - 1);
-    else if (bind_saddr && bind_saddr[0] != '\0')
-        strncpy (bind_address[0], bind_saddr, 256 - 1);
-    if (bind_saddr6 && bind_saddr6[0] != '\0')
-        strncpy (bind_address[1], bind_saddr6, 256 - 1);
-    else if (bind_saddr && bind_saddr[0] != '\0')
-        strncpy (bind_address[1], bind_saddr, 256 - 1);
+    if (bind_saddr &&
+        hev_config_copy_value (bind_address_base, sizeof (bind_address_base),
+                               bind_saddr, "main.bind-address") < 0)
+        return -1;
+    if (bind_saddr4 &&
+        hev_config_copy_value (bind_address_family[0],
+                               sizeof (bind_address_family[0]), bind_saddr4,
+                               "main.bind-address-v4") < 0)
+        return -1;
+    if (bind_saddr6 &&
+        hev_config_copy_value (bind_address_family[1],
+                               sizeof (bind_address_family[1]), bind_saddr6,
+                               "main.bind-address-v6") < 0)
+        return -1;
 
-    if (bind_iface)
-        strncpy (bind_interface, bind_iface, 256 - 1);
+    if (bind_iface &&
+        hev_config_copy_value (bind_interface, sizeof (bind_interface),
+                               bind_iface, "main.bind-interface") < 0)
+        return -1;
 
     if (addr_type) {
         if (0 == strcmp (addr_type, "ipv4"))
             addr_family = HEV_SOCKS5_ADDR_FAMILY_IPV4;
         else if (0 == strcmp (addr_type, "ipv6"))
             addr_family = HEV_SOCKS5_ADDR_FAMILY_IPV6;
+        else if ('\0' == addr_type[0] || 0 == strcmp (addr_type, "unspec"))
+            addr_family = HEV_SOCKS5_ADDR_FAMILY_UNSPEC;
+        else {
+            fprintf (stderr,
+                     "Error: Invalid main.domain-address-type value '%s'\n",
+                     addr_type);
+            return -1;
+        }
     }
 
-    if (mark)
-        socket_mark = strtoul (mark, NULL, 0);
+    if (mark) {
+        unsigned long parsed;
 
-    if (tfso)
-        tcp_fastopen = (0 == strcasecmp (tfso, "true")) ? 1 : 0;
+        if (hev_config_parse_unsigned_value ("main.mark", mark, 0, UINT_MAX,
+                                             &parsed) < 0)
+            return -1;
+        socket_mark = parsed;
+    }
+
+    if (tfso && hev_config_parse_bool_value ("main.tcp-fastopen", tfso,
+                                             &tcp_fastopen) < 0)
+        return -1;
 
     return 0;
 }
@@ -274,7 +442,7 @@ hev_config_parse_auth (yaml_document_t *doc, yaml_node_t *base)
         node = yaml_document_get_node (doc, pair->value);
         if (!node || YAML_SCALAR_NODE != node->type)
             break;
-        value = (const char *)node->data.scalar.value;
+        value = hev_config_scalar_value (node);
 
         if (0 == strcmp (key, "username"))
             user = value;
@@ -284,27 +452,44 @@ hev_config_parse_auth (yaml_document_t *doc, yaml_node_t *base)
             file = value;
     }
 
-    if (file) {
-        strncpy (auth_file, file, 1023);
-    } else if (user && pass) {
-        strncpy (username, user, 255);
-        strncpy (password, pass, 255);
+    if ((user && strlen (user) >= sizeof (username)) ||
+        (pass && strlen (pass) >= sizeof (password))) {
+        fprintf (
+            stderr,
+            "Error: auth.username and auth.password are limited to 255 characters\n");
+        return -1;
     }
+
+    if (file && hev_config_copy_value (auth_file, sizeof (auth_file), file,
+                                       "auth.file") < 0)
+        return -1;
+    if (user && hev_config_copy_value (username, sizeof (username), user,
+                                       "auth.username") < 0)
+        return -1;
+    if (pass && hev_config_copy_value (password, sizeof (password), pass,
+                                       "auth.password") < 0)
+        return -1;
 
     return 0;
 }
 
 static int
-hev_config_parse_log_level (const char *value)
+hev_config_parse_log_level (const char *value, int *level)
 {
-    if (0 == strcmp (value, "debug"))
-        return HEV_LOGGER_DEBUG;
+    if ('\0' == value[0] || 0 == strcmp (value, "warn"))
+        *level = HEV_LOGGER_WARN;
+    else if (0 == strcmp (value, "debug"))
+        *level = HEV_LOGGER_DEBUG;
     else if (0 == strcmp (value, "info"))
-        return HEV_LOGGER_INFO;
+        *level = HEV_LOGGER_INFO;
     else if (0 == strcmp (value, "error"))
-        return HEV_LOGGER_ERROR;
+        *level = HEV_LOGGER_ERROR;
+    else {
+        fprintf (stderr, "Error: Invalid misc.log-level value '%s'\n", value);
+        return -1;
+    }
 
-    return HEV_LOGGER_WARN;
+    return 0;
 }
 
 static int
@@ -335,32 +520,50 @@ hev_config_parse_misc (yaml_document_t *doc, yaml_node_t *base)
         node = yaml_document_get_node (doc, pair->value);
         if (!node || YAML_SCALAR_NODE != node->type)
             break;
-        value = (const char *)node->data.scalar.value;
+        value = hev_config_scalar_value (node);
 
-        if (0 == strcmp (key, "task-stack-size"))
-            task_stack_size = strtoul (value, NULL, 10);
-        else if (0 == strcmp (key, "udp-recv-buffer-size"))
-            udp_recv_buffer_size = strtoul (value, NULL, 10);
-        else if (0 == strcmp (key, "udp-copy-buffer-nums"))
-            udp_copy_buffer_nums = strtoul (value, NULL, 10);
-        else if (0 == strcmp (key, "connect-timeout"))
-            connect_timeout = strtoul (value, NULL, 10);
-        else if (0 == strcmp (key, "read-write-timeout"))
-            rw_timeout = strtoul (value, NULL, 10);
-        else if (0 == strcmp (key, "tcp-read-write-timeout"))
-            tcp_rw_timeout = strtoul (value, NULL, 10);
-        else if (0 == strcmp (key, "udp-read-write-timeout"))
-            udp_rw_timeout = strtoul (value, NULL, 10);
-        else if (0 == strcmp (key, "udp-new-timeout"))
-            udp_new_rw_timeout = strtoul (value, NULL, 10);
-        else if (0 == strcmp (key, "pid-file"))
-            strncpy (pid_file, value, 1024 - 1);
-        else if (0 == strcmp (key, "log-file"))
-            strncpy (log_file, value, 1024 - 1);
-        else if (0 == strcmp (key, "log-level"))
-            log_level = hev_config_parse_log_level (value);
-        else if (0 == strcmp (key, "limit-nofile"))
-            limit_nofile = strtol (value, NULL, 10);
+        if (0 == strcmp (key, "task-stack-size")) {
+            if (hev_config_parse_int_value (key, value, &task_stack_size) < 0)
+                return -1;
+        } else if (0 == strcmp (key, "udp-recv-buffer-size")) {
+            if (hev_config_parse_int_value (key, value, &udp_recv_buffer_size) <
+                0)
+                return -1;
+        } else if (0 == strcmp (key, "udp-copy-buffer-nums")) {
+            if (hev_config_parse_int_value (key, value, &udp_copy_buffer_nums) <
+                0)
+                return -1;
+        } else if (0 == strcmp (key, "connect-timeout")) {
+            if (hev_config_parse_int_value (key, value, &connect_timeout) < 0)
+                return -1;
+        } else if (0 == strcmp (key, "read-write-timeout")) {
+            if (hev_config_parse_int_value (key, value, &rw_timeout) < 0)
+                return -1;
+        } else if (0 == strcmp (key, "tcp-read-write-timeout")) {
+            if (hev_config_parse_int_value (key, value, &tcp_rw_timeout) < 0)
+                return -1;
+        } else if (0 == strcmp (key, "udp-read-write-timeout")) {
+            if (hev_config_parse_int_value (key, value, &udp_rw_timeout) < 0)
+                return -1;
+        } else if (0 == strcmp (key, "udp-new-timeout")) {
+            if (hev_config_parse_int_value (key, value, &udp_new_rw_timeout) <
+                0)
+                return -1;
+        } else if (0 == strcmp (key, "pid-file")) {
+            if (hev_config_copy_value (pid_file, sizeof (pid_file), value,
+                                       key) < 0)
+                return -1;
+        } else if (0 == strcmp (key, "log-file")) {
+            if (hev_config_copy_value (log_file, sizeof (log_file), value,
+                                       key) < 0)
+                return -1;
+        } else if (0 == strcmp (key, "log-level")) {
+            if (hev_config_parse_log_level (value, &log_level) < 0)
+                return -1;
+        } else if (0 == strcmp (key, "limit-nofile")) {
+            if (hev_config_parse_int_value (key, value, &limit_nofile) < 0)
+                return -1;
+        }
     }
 
     if (tcp_rw_timeout <= 0)
@@ -419,18 +622,78 @@ hev_config_parse_doc (yaml_document_t *doc)
 }
 
 static int
+hev_config_bind_literal_family (const char *value)
+{
+    struct in_addr addr4;
+
+    if (strchr (value, ':'))
+        return AF_INET6;
+    if (inet_pton (AF_INET, value, &addr4) == 1)
+        return AF_INET;
+
+    return AF_UNSPEC;
+}
+
+static int
+hev_config_resolve_bind_addresses (void)
+{
+    int base_family;
+    int i;
+
+    base_family = AF_UNSPEC;
+    if ('\0' != bind_address_base[0])
+        base_family = hev_config_bind_literal_family (bind_address_base);
+
+    for (i = 0; i < 2; i++) {
+        const char *value = bind_address_family[i];
+        int family = (i == 0) ? AF_INET : AF_INET6;
+
+        if ('\0' == value[0]) {
+            if (base_family != AF_UNSPEC && base_family != family)
+                value = "";
+            else
+                value = bind_address_base;
+        }
+
+        memset (bind_address[i], 0, sizeof (bind_address[i]));
+        if ('\0' != value[0] &&
+            hev_config_copy_value (bind_address[i], sizeof (bind_address[i]),
+                                   value, "main.bind-address") < 0)
+            return -1;
+    }
+
+    return 0;
+}
+
+static int
 hev_config_validate (void)
 {
-    int min_task_stack_size;
+    long long min_task_stack_size;
+
+    if (hev_config_resolve_bind_addresses () < 0)
+        return -1;
+
+    if (udp_copy_buffer_nums <= 0) {
+        fprintf (
+            stderr,
+            "Error: misc.udp-copy-buffer-nums must be greater than zero\n");
+        return -1;
+    }
 
     min_task_stack_size = TASK_STACK_SIZE;
 #ifdef _WIN32
     min_task_stack_size += 8192;
 #endif
-    min_task_stack_size += UDP_BUF_SIZE * 2 * udp_copy_buffer_nums;
+    min_task_stack_size += (long long)UDP_BUF_SIZE * 2 * udp_copy_buffer_nums;
+    if (min_task_stack_size > INT_MAX) {
+        fprintf (
+            stderr,
+            "Error: misc.udp-copy-buffer-nums requires too much task stack\n");
+        return -1;
+    }
 
     if (task_stack_size < min_task_stack_size)
-        task_stack_size = min_task_stack_size;
+        task_stack_size = (int)min_task_stack_size;
 
     if (!workers) {
         fprintf (
@@ -449,6 +712,14 @@ hev_config_validate (void)
         fprintf (
             stderr,
             "Error: Required setting 'main.listen-address' not found in config\n");
+        return -1;
+    }
+
+    if ('\0' == auth_file[0] &&
+        ('\0' == username[0]) != ('\0' == password[0])) {
+        fprintf (
+            stderr,
+            "Error: auth.username and auth.password must be set together\n");
         return -1;
     }
 
@@ -522,7 +793,7 @@ hev_config_compare_files (const void *a, const void *b)
 }
 
 static char *
-hev_config_copy_string (const char *str)
+hev_config_strdup (const char *str)
 {
     size_t len = strlen (str) + 1;
     char *copy = malloc (len);
@@ -539,7 +810,7 @@ hev_config_append_file (char ***files, size_t *files_count, const char *path)
     char **tmp;
     char *copy;
 
-    copy = hev_config_copy_string (path);
+    copy = hev_config_strdup (path);
     if (!copy)
         return -1;
 
@@ -705,6 +976,8 @@ hev_config_reset (void)
     memset (udp_listen_address, 0, sizeof (udp_listen_address));
     memset (udp_public_address, 0, sizeof (udp_public_address));
     memset (bind_address, 0, sizeof (bind_address));
+    memset (bind_address_base, 0, sizeof (bind_address_base));
+    memset (bind_address_family, 0, sizeof (bind_address_family));
     memset (bind_interface, 0, sizeof (bind_interface));
     memset (auth_file, 0, sizeof (auth_file));
     memset (username, 0, sizeof (username));

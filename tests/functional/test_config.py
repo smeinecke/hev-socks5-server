@@ -62,6 +62,23 @@ class ListenTest(ServerTestCase):
         self.assertTrue(self.echo_ok(self.proxy6, self.t6))
 
 
+class ConfDTest(ServerTestCase):
+
+    def test_null_clears_bind_address(self):
+        self.server(main={"bind-address-v4": "192.0.2.123"},
+                    confd={"00-clear.yml":
+                           "main:\n  bind-address-v4: null\n"})
+        self.assertEqual(client.whoami(self.proxy, self.t4),
+                         self.bed.out_addr)
+
+    def test_family_bind_key_overrides_generic_across_confd(self):
+        self.server(main={"bind-address-v4": self.bed.alt_addr},
+                    confd={"00-generic.yml":
+                           "main:\n  bind-address: %s\n" % self.bed.out_addr})
+        self.assertEqual(client.whoami(self.proxy, self.t4),
+                         self.bed.alt_addr)
+
+
 class OutgoingTest(ServerTestCase):
     """How the server reaches the targets."""
 
@@ -89,6 +106,14 @@ class OutgoingTest(ServerTestCase):
         # for the family it belongs to
         self.server(main={"bind-address": self.bed.alt_addr})
         self.assertEqual(client.whoami(self.proxy, self.t4), self.bed.alt_addr)
+        self.assertEqual(client.whoami(self.proxy, self.t6),
+                         self.bed.out_addr6)
+
+    def test_bind_address_v6_applies_to_matching_family(self):
+        self.server(main={"bind-address": self.bed.alt_addr6})
+        self.assertEqual(client.whoami(self.proxy, self.t6),
+                         self.bed.alt_addr6)
+        self.assertEqual(client.whoami(self.proxy, self.t4), self.bed.out_addr)
 
     def test_bind_address_family_keys_override(self):
         self.server(main={"bind-address": self.bed.out_addr,
@@ -296,4 +321,5 @@ class LogTest(ServerTestCase):
         self.assertRejected(client.connect, self.proxy, self.t4,
                             self.bed.P_ECHO, user="a", pw="wrong")
         time.sleep(0.2)
-        self.assertIn("wrong", srv.log())
+        self.assertIn("auth failed for user: a", srv.log())
+        self.assertNotIn("wrong", srv.log())
