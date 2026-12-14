@@ -1,3 +1,17 @@
+hev-socks5-server (2.15.0-1) unstable; urgency=medium
+
+  * Rebase onto upstream/main including upstream 2.14.0.
+  * Fix SOCKS4 authentication enforcement and implement SOCKS4a CONNECT
+    handling.
+  * Harden configuration, authentication-file, and conf.d parsing.
+  * Avoid logging plaintext passwords on authentication failure.
+  * Fix IPv4/IPv6 generic bind-address handling.
+  * Improve UDP relay robustness for truncated datagrams.
+  * Use native conf.d overrides for Docker environment configuration.
+  * Add extensive cross-platform smoke and integration test coverage.
+
+ -- Stefan Meinecke <meinecke@greensec.de>  Mon, 14 Dec 2026 23:55:00 +0100
+
 hev-socks5-server (2.13.1-2) unstable; urgency=medium
 
   * * New upstream release 2.13.1-2
