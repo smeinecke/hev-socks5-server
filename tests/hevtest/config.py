@@ -7,6 +7,8 @@ def _scalar(v):
         return "true" if v else "false"
     if isinstance(v, (int, float)):
         return str(v)
+    if isinstance(v, (list, tuple)):
+        return "[%s]" % ", ".join(_scalar(x) for x in v)
     return "'%s'" % str(v).replace("'", "''")
 
 

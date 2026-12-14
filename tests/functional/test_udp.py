@@ -202,6 +202,18 @@ class UdpTest(ServerTestCase):
         got, _ = client.udp_roundtrip(u, self.t4, self.bed.P_ECHO, b"still ok")
         self.assertEqual(got, b"still ok")
 
+    def test_truncated_address_headers_are_dropped(self):
+        u = self.session("udp")
+        targets = (self.t4, self.t6, self.bed.name_v4)
+        for host in targets:
+            full = b"\0\0\0" + client.pack_addr(host, self.bed.P_ECHO)
+            for size in range(4, len(full)):
+                with self.subTest(host=host, size=size):
+                    u.sock.sendto(full[:size], u.relay)
+        got, _ = client.udp_roundtrip(u, self.t4, self.bed.P_ECHO,
+                                      b"survived")
+        self.assertEqual(got, b"survived")
+
     def test_fragment_dropped(self):
         # RFC 1928: without fragmentation support, FRAG != 0 MUST be dropped
         client.tcp_ctrl(self.proxy, self.t4, self.bed.P_CTRL,

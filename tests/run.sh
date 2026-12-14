@@ -22,7 +22,8 @@ if [ "$(id -u)" != 0 ]; then
         set -- "$@" --no-build
         ;;
     esac
-    exec sudo env "PATH=$PATH" ${PYTHON:+"PYTHON=$PYTHON"} \
+    exec sudo env "PATH=$PATH" PYTHONDONTWRITEBYTECODE=1 \
+        ${PYTHON:+"PYTHON=$PYTHON"} \
         ${BENCH_DURATION:+"BENCH_DURATION=$BENCH_DURATION"} \
         ${GITHUB_STEP_SUMMARY:+"GITHUB_STEP_SUMMARY=$GITHUB_STEP_SUMMARY"} \
         "$0" "$@"
@@ -35,4 +36,5 @@ if ! "$PY" -c 'import os,sys; sys.exit(0 if sys.version_info>=(3,12) and hasattr
 fi
 
 cd "$HERE/.."
-PYTHONPATH="$HERE${PYTHONPATH:+:$PYTHONPATH}" exec "$PY" -m hevtest.main "$@"
+PYTHONDONTWRITEBYTECODE=1 \
+    PYTHONPATH="$HERE${PYTHONPATH:+:$PYTHONPATH}" exec "$PY" -m hevtest.main "$@"

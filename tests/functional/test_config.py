@@ -1,6 +1,7 @@
 """Configuration keys and their effect as seen by a client."""
 import os
 import socket
+import subprocess
 import time
 
 from hevtest import client
@@ -38,6 +39,13 @@ class ListenTest(ServerTestCase):
         with self.assertRaises(OSError):
             client.tcp_connect(*self.proxy6, timeout=2)
 
+    def test_multiple_listen_addresses_with_workers(self):
+        self.server(main={"listen-address": [self.bed.srv_addr,
+                                             self.bed.srv_addr6],
+                          "workers": 4})
+        self.assertTrue(self.echo_ok(self.proxy))
+        self.assertTrue(self.echo_ok(self.proxy6))
+
     def test_port(self):
         self.server(main={"port": 31080})
         self.assertTrue(self.echo_ok((self.bed.srv_addr, 31080)))
@@ -64,10 +72,125 @@ class ListenTest(ServerTestCase):
 
 class ConfDTest(ServerTestCase):
 
+    def echo_ok(self, proxy):
+        s = client.connect(proxy, self.t4, self.bed.P_ECHO)
+        ok = client.tcp_echo(s, 1000)
+        s.close()
+        return ok
+
+    def write_main(self, port, listen=None):
+        listen = listen or self.bed.srv_addr
+        return self.write_file(
+            "server.yml",
+            "main:\n  workers: 1\n  port: %d\n  listen-address: '%s'\n" %
+            (port, listen))
+
+    @staticmethod
+    def derived_confd(config_path):
+        return os.path.splitext(config_path)[0] + ".d"
+
+    def write_confd(self, files, path=None):
+        path = path or self.bed.tmpfile("conf.d")
+        os.makedirs(path, exist_ok=True)
+        for name, text in files.items():
+            with open(os.path.join(path, name), "w") as f:
+                f.write(text)
+        return path
+
+    def start_config(self, path, port, args=()):
+        proc = self.bed.start_server(path, args, port=port)
+        self.addCleanup(proc.stop)
+        return proc
+
+    def assert_startup_fails(self, path):
+        proc = self.bed.start_server(path, wait=False)
+        self.addCleanup(proc.stop)
+        try:
+            rc = proc.popen.wait(5)
+        except subprocess.TimeoutExpired:
+            self.fail("server unexpectedly started:\n" + proc.log())
+        self.assertNotEqual(rc, 0, proc.log())
+
+    def test_explicit_confd_path_overrides_port(self):
+        path = self.write_main(32080)
+        confd = self.write_confd({
+            "00-port.yml": "main:\n  port: 32081\n",
+        })
+        self.start_config(path, 32081, args=(confd,))
+        self.assertTrue(self.echo_ok((self.bed.srv_addr, 32081)))
+        with self.assertRaises(OSError):
+            client.tcp_connect(self.bed.srv_addr, 32080, timeout=2)
+
+    def test_auto_confd_sorted_order_and_file_filtering(self):
+        path = self.write_main(32082)
+        self.write_confd({
+            "00-port.yml": "main:\n  port: 32083\n",
+            "01-port.yaml": "main:\n  port: 32084\n",
+            "02-port.txt": "main:\n  port: 32085\n",
+            ".hidden.yml": "main:\n  port: 32086\n",
+        }, self.derived_confd(path))
+        self.start_config(path, 32084)
+        self.assertTrue(self.echo_ok((self.bed.srv_addr, 32084)))
+        for port in (32082, 32083, 32085, 32086):
+            with self.assertRaises(OSError):
+                client.tcp_connect(self.bed.srv_addr, port, timeout=2)
+
+    def test_empty_confd_falls_back_to_main_config(self):
+        path = self.write_main(32090)
+        os.makedirs(self.derived_confd(path))
+        self.start_config(path, 32090)
+        self.assertTrue(self.echo_ok((self.bed.srv_addr, 32090)))
+
+    def test_confd_ignores_hidden_non_yaml_and_directories(self):
+        path = self.write_main(32091)
+        confd = self.derived_confd(path)
+        os.makedirs(confd)
+        with open(os.path.join(confd, "broken.txt"), "w") as f:
+            f.write("{{{{ not yaml")
+        with open(os.path.join(confd, ".broken.yml"), "w") as f:
+            f.write("{{{{ not yaml")
+        os.mkdir(os.path.join(confd, "nested.yml"))
+        self.start_config(path, 32091)
+        self.assertTrue(self.echo_ok((self.bed.srv_addr, 32091)))
+
+    def test_malformed_confd_file_rejects_startup(self):
+        path = self.write_main(32092)
+        self.write_confd({
+            "00-bad.yml": "{{{{ not yaml",
+        }, self.derived_confd(path))
+        self.assert_startup_fails(path)
+
+    def test_required_settings_cannot_be_removed(self):
+        for key in ("workers", "port", "listen-address"):
+            with self.subTest(key=key):
+                path = self.write_main(32093)
+                self.write_confd({
+                    "00-remove.yml": "main:\n  %s: null\n" % key,
+                }, self.derived_confd(path))
+                self.assert_startup_fails(path)
+
+    def test_listen_address_sequence_replaces_main_value(self):
+        path = self.write_main(32094, self.bed.srv_addr)
+        self.write_confd({
+            "00-listen.yml": "main:\n  listen-address: ['%s']\n" %
+            self.bed.srv_addr6,
+        }, self.derived_confd(path))
+        self.start_config(path, 32094)
+        self.assertTrue(self.echo_ok((self.bed.srv_addr6, 32094)))
+        with self.assertRaises(OSError):
+            client.tcp_connect(self.bed.srv_addr, 32094, timeout=2)
+
     def test_null_clears_bind_address(self):
         self.server(main={"bind-address-v4": "192.0.2.123"},
                     confd={"00-clear.yml":
                            "main:\n  bind-address-v4: null\n"})
+        self.assertEqual(client.whoami(self.proxy, self.t4),
+                         self.bed.out_addr)
+
+    def test_empty_string_clears_bind_address(self):
+        self.server(main={"bind-address-v4": "192.0.2.123"},
+                    confd={"00-clear.yml":
+                           "main:\n  bind-address-v4: ''\n"})
         self.assertEqual(client.whoami(self.proxy, self.t4),
                          self.bed.out_addr)
 
@@ -314,6 +437,25 @@ class LogTest(ServerTestCase):
         s.close()
         time.sleep(0.2)
         self.assertEqual(srv.log().strip(), "")
+
+    def test_connect_logs_target_address(self):
+        srv = self.server(misc={"log-file": "stderr", "log-level": "debug"})
+        s = client.connect(self.proxy, self.t4, self.bed.P_ECHO)
+        client.tcp_echo(s, 10)
+        s.close()
+        want = "socks5 server connect to [%s]:%d" % (self.t4,
+                                                     self.bed.P_ECHO)
+        self.assertTrue(client.wait_for(lambda: want in srv.log(), 3.0),
+                        srv.log())
+
+    def test_connect_failure_logs_error_and_target_address(self):
+        srv = self.server(misc={"log-file": "stderr", "log-level": "error"})
+        with self.assertRaises(client.ReplyError):
+            client.connect(self.proxy, self.t4, self.bed.P_CLOSED)
+        target = "[%s]:%d" % (self.t4, self.bed.P_CLOSED)
+        want = lambda: ("fail: host unreachable to " + target) in srv.log()
+        self.assertTrue(client.wait_for(want, 3.0), srv.log())
+        self.assertNotRegex(srv.log(), r"fail [0-9]+")
 
     def test_refusals_are_logged_at_info(self):
         srv = self.server(misc={"log-file": "stderr", "log-level": "info"},

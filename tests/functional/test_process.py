@@ -53,6 +53,15 @@ class CommandLineTest(ServerTestCase):
             "invalid workers":
                 "main:\n  workers: nope\n  port: 1080\n"
                 "  listen-address: '::'\n",
+            "empty listen address sequence":
+                "main:\n  workers: 1\n  port: 1080\n"
+                "  listen-address: []\n",
+            "nested listen address sequence":
+                "main:\n  workers: 1\n  port: 1080\n"
+                "  listen-address: [['::']]\n",
+            "too many listen addresses":
+                "main:\n  workers: 1\n  port: 1080\n"
+                "  listen-address:\n" + "    - '::'\n" * 17,
             "invalid mark":
                 "main:\n  workers: 1\n  port: 1080\n  listen-address: '::'\n"
                 "  mark: nothex\n",
