@@ -2,6 +2,7 @@
 import hashlib
 import os
 import socket
+import struct
 import threading
 import time
 
@@ -28,6 +29,20 @@ class ConnectTest(ServerTestCase):
                 s = self.connect(self.t6, self.bed.P_ECHO)
                 self.assertTrue(client.tcp_echo(s, size))
                 s.close()
+
+    def test_socks4_connect(self):
+        s = client.tcp_connect(*self.proxy)
+        try:
+            port = struct.pack(">H", self.bed.P_ECHO)
+            addr = socket.inet_aton(self.t4)
+            s.sendall(b"\x04\x01" + port + addr + b"\x00")
+            rep = client.recv_exact(s, 8)
+            self.assertEqual(rep[:2], b"\x00\x5a")
+            self.assertEqual(rep[2:4], port)
+            self.assertEqual(rep[4:8], addr)
+            self.assertTrue(client.tcp_echo(s, 1000))
+        finally:
+            s.close()
 
     def test_client_over_ipv6(self):
         # the proxy is reached over IPv6, the target over both families
@@ -212,7 +227,7 @@ class ProtocolTest(ServerTestCase):
 
     def test_wrong_version(self):
         s = client.tcp_connect(*self.proxy)
-        s.sendall(b"\x04\x01\x00\x50\x01\x02\x03\x04\x00")   # SOCKS4
+        s.sendall(b"\x06\x01\x00\x50\x01\x02\x03\x04\x00")   # invalid version
         s.settimeout(5)
         try:
             # closed, or told that no method is acceptable

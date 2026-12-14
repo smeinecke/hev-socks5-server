@@ -10,12 +10,19 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#ifndef _WIN32
 #include <strings.h>
+#endif
 #include <errno.h>
 #include <stdatomic.h>
 #include <hev-sys.h>
+
+#ifdef _WIN32
+#include <windows.h>
+#else
 #include <dirent.h>
 #include <sys/stat.h>
+#endif
 
 #include <yaml.h>
 #include <hev-socks5.h>
@@ -376,7 +383,6 @@ hev_config_parse_doc (yaml_document_t *doc)
 {
     yaml_node_t *root;
     yaml_node_pair_t *pair;
-    int min_task_stack_size;
 
     root = yaml_document_get_root_node (doc);
     if (!root || YAML_MAPPING_NODE != root->type)
@@ -408,15 +414,6 @@ hev_config_parse_doc (yaml_document_t *doc)
         if (res < 0)
             return -1;
     }
-
-    min_task_stack_size = TASK_STACK_SIZE;
-#ifdef _WIN32
-    min_task_stack_size += 8192;
-#endif
-    min_task_stack_size += UDP_BUF_SIZE * 2 * udp_copy_buffer_nums;
-
-    if (task_stack_size < min_task_stack_size)
-        task_stack_size = min_task_stack_size;
 
     return 0;
 }
@@ -524,15 +521,110 @@ hev_config_compare_files (const void *a, const void *b)
     return strcmp (*pa, *pb);
 }
 
+static char *
+hev_config_copy_string (const char *str)
+{
+    size_t len = strlen (str) + 1;
+    char *copy = malloc (len);
+
+    if (copy)
+        memcpy (copy, str, len);
+
+    return copy;
+}
+
+static int
+hev_config_append_file (char ***files, size_t *files_count, const char *path)
+{
+    char **tmp;
+    char *copy;
+
+    copy = hev_config_copy_string (path);
+    if (!copy)
+        return -1;
+
+    tmp = realloc (*files, (*files_count + 1) * sizeof (**files));
+    if (!tmp) {
+        free (copy);
+        return -1;
+    }
+
+    *files = tmp;
+    (*files)[(*files_count)++] = copy;
+
+    return 0;
+}
+
+static int
+hev_config_confd_candidate (const char *confd_path, const char *name,
+                            char *full, size_t full_size)
+{
+    const char *dot;
+
+    if ('.' == name[0])
+        return 0;
+
+    dot = strrchr (name, '.');
+    if (!dot ||
+        (0 != strcasecmp (dot, ".yml") && 0 != strcasecmp (dot, ".yaml")))
+        return 0;
+
+    if (snprintf (full, full_size, "%s/%s", confd_path, name) >= (int)full_size)
+        return 0;
+
+    return 1;
+}
+
 static int
 hev_config_parse_confd (const char *confd_path)
 {
-    DIR *dir;
-    struct dirent *entry;
     char **files = NULL;
     size_t files_count = 0;
     size_t i;
+    int scan_res = 0;
     int res = -1;
+
+#ifdef _WIN32
+    WIN32_FIND_DATAA find_data;
+    char pattern[4096];
+    HANDLE find;
+
+    if (snprintf (pattern, sizeof (pattern), "%s/*", confd_path) >=
+        (int)sizeof (pattern))
+        return -1;
+
+    find = FindFirstFileA (pattern, &find_data);
+    if (find == INVALID_HANDLE_VALUE) {
+        DWORD err = GetLastError ();
+
+        if (ERROR_FILE_NOT_FOUND == err || ERROR_PATH_NOT_FOUND == err)
+            return 0;
+
+        fprintf (stderr, "Error: Failed to open conf.d directory '%s': %lu\n",
+                 confd_path, (unsigned long)err);
+        return -1;
+    }
+
+    do {
+        const char *name = find_data.cFileName;
+        char full[4096];
+
+        if (find_data.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY)
+            continue;
+
+        if (!hev_config_confd_candidate (confd_path, name, full, sizeof (full)))
+            continue;
+
+        if (hev_config_append_file (&files, &files_count, full) < 0) {
+            scan_res = -1;
+            break;
+        }
+    } while (FindNextFileA (find, &find_data));
+
+    FindClose (find);
+#else
+    struct dirent *entry;
+    DIR *dir;
 
     dir = opendir (confd_path);
     if (!dir) {
@@ -545,42 +637,26 @@ hev_config_parse_confd (const char *confd_path)
 
     while ((entry = readdir (dir))) {
         const char *name = entry->d_name;
-        const char *dot;
-        char full[4096];
-        char *path;
-        char **tmp;
         struct stat st;
+        char full[4096];
 
-        if ('.' == name[0])
+        if (!hev_config_confd_candidate (confd_path, name, full, sizeof (full)))
             continue;
 
-        dot = strrchr (name, '.');
-        if (!dot ||
-            (0 != strcasecmp (dot, ".yml") && 0 != strcasecmp (dot, ".yaml")))
+        if (stat (full, &st) < 0 || !S_ISREG (st.st_mode))
             continue;
 
-        if (snprintf (full, sizeof (full), "%s/%s", confd_path, name) >=
-            (int)sizeof (full))
-            continue;
-
-        if (stat (full, &st) < 0)
-            continue;
-        if (!S_ISREG (st.st_mode))
-            continue;
-
-        path = strdup (full);
-        if (!path)
-            goto out;
-
-        tmp = realloc (files, (files_count + 1) * sizeof (*files));
-        if (!tmp) {
-            free (path);
-            goto out;
+        if (hev_config_append_file (&files, &files_count, full) < 0) {
+            scan_res = -1;
+            break;
         }
-
-        files = tmp;
-        files[files_count++] = path;
     }
+
+    closedir (dir);
+#endif
+
+    if (scan_res < 0)
+        goto out;
 
     if (files_count == 0) {
         res = 0;
@@ -597,7 +673,6 @@ hev_config_parse_confd (const char *confd_path)
     res = 0;
 
 out:
-    closedir (dir);
     for (i = 0; i < files_count; i++)
         free (files[i]);
     free (files);

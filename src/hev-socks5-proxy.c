@@ -346,7 +346,7 @@ exit:
 int
 hev_socks5_proxy_init (void)
 {
-    HevSocketFactory *factory;
+    HevSocketFactory *factory = NULL;
     const char **addrs;
     const char *listen_port;
     unsigned int addr_count = 0;
@@ -384,8 +384,8 @@ hev_socks5_proxy_init (void)
     for (addr_idx = 0; addr_idx < addr_count; addr_idx++)
         addrs[addr_idx] = hev_config_get_listen_address_at (addr_idx);
 
-    factory = hev_socket_factory_new (addrs, addr_count, listen_port,
-                                      ipv6_only, tcp_fastopen);
+    factory = hev_socket_factory_new (addrs, addr_count, listen_port, ipv6_only,
+                                      tcp_fastopen);
     hev_free (addrs);
     if (!factory) {
         LOG_E ("socks5 proxy socket factory");

@@ -96,6 +96,7 @@ int
 hev_socket_factory_get (HevSocketFactory *self, unsigned int idx)
 {
     int qlen = 100;
+    int reuseport = -1;
     int one = 1;
     int res;
     int fd;
@@ -122,10 +123,14 @@ hev_socket_factory_get (HevSocketFactory *self, unsigned int idx)
     }
 
 #ifdef SO_REUSEPORT
-    res = hev_task_io_socket_setsockopt (fd, SOL_SOCKET, SO_REUSEPORT, &one,
-                                         sizeof (one));
-    (void)res;
+    reuseport = hev_task_io_socket_setsockopt (fd, SOL_SOCKET, SO_REUSEPORT,
+                                               &one, sizeof (one));
 #endif
+    if (reuseport < 0) {
+        self->fds[idx] = hev_task_io_dup (fd);
+        if (self->fds[idx] < 0)
+            goto exit_close;
+    }
 
     res = hev_task_io_socket_setsockopt (fd, IPPROTO_IPV6, IPV6_V6ONLY,
                                          &self->ipv6_only,
@@ -154,10 +159,6 @@ hev_socket_factory_get (HevSocketFactory *self, unsigned int idx)
         LOG_E ("socket factory listen");
         goto exit_close;
     }
-
-    self->fds[idx] = hev_task_io_dup (fd);
-    if (self->fds[idx] < 0)
-        goto exit_close;
 
     return fd;
 

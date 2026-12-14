@@ -33,7 +33,7 @@
 static void
 show_version (void)
 {
-    printf ("hev-socks5-server %u.%u.%u %s\n", MAJOR_VERSION, MINOR_VERSION,
+    printf ("Version: %u.%u.%u %s\n", MAJOR_VERSION, MINOR_VERSION,
             MICRO_VERSION, COMMIT_ID);
 }
 
@@ -72,6 +72,8 @@ show_help (const char *self_path)
     printf (
         "    domain-address-type   Domain address type: ipv4|ipv6|unspec (default: unspec)\n");
     printf ("    mark                  Socket mark (hex, dec, or oct)\n");
+    printf (
+        "    tcp-fastopen          Enable TCP Fast Open (default: false)\n");
     printf ("\n");
     printf ("  auth:\n");
     printf (
@@ -81,7 +83,7 @@ show_help (const char *self_path)
     printf ("\n");
     printf ("  misc:\n");
     printf (
-        "    task-stack-size       Task stack size in bytes (default: 8192)\n");
+        "    task-stack-size       Task stack size in bytes (minimum: 38192)\n");
     printf (
         "    udp-recv-buffer-size  UDP socket recv buffer size (default: 524288)\n");
     printf (
@@ -90,6 +92,8 @@ show_help (const char *self_path)
         "    connect-timeout       TCP connect timeout in ms (default: 10000)\n");
     printf (
         "    tcp-read-write-timeout  TCP read/write timeout in ms (default: 300000)\n");
+    printf (
+        "    udp-new-timeout       New UDP session timeout in ms (default: 10000)\n");
     printf (
         "    udp-read-write-timeout  UDP read/write timeout in ms (default: 60000)\n");
     printf (

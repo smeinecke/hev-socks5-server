@@ -1,6 +1,6 @@
 # HevSocks5Server
 
-[![status](https://github.com/heiher/hev-socks5-server/actions/workflows/build.yaml/badge.svg?branch=main&event=push)](https://github.com/heiher/hev-socks5-server)
+[![status](https://github.com/heiher/hev-socks5-server/actions/workflows/ci.yml/badge.svg?branch=main&event=push)](https://github.com/heiher/hev-socks5-server)
 
 HevSocks5Server is a simple, lightweight socks5 server.
 
@@ -32,14 +32,33 @@ source /etc/os-release
 echo "deb [signed-by=/usr/share/keyrings/smeinecke.github.io-hev-socks5-server.gpg] https://smeinecke.github.io/hev-socks5-server/repo ${VERSION_CODENAME} main" > /etc/apt/sources.list.d/hev-socks5-server.list
 ```
 
-### Windows (MSYS2)
+### Windows (MSVC + Clang)
 
-```bash
-export MSYS=winsymlinks:native
+The same `Makefile` builds natively with clang targeting MSVC. Open a Visual
+Studio developer prompt (clang from the VS LLVM component or `PATH`), make
+sure GNU make and a POSIX `sh.exe` (for example the one of Git for Windows,
+`C:\Program Files\Git\usr\bin`) are on `PATH`, then:
+
+```bat
 git clone --recursive https://github.com/heiher/hev-socks5-server
 cd hev-socks5-server
 make
+make ARCH=x86
+make ARCH=arm64
+make shared
 ```
+
+`ARCH` is `x64` (default), `x86` or `arm64` and must match the developer
+prompt architecture. The executable is `bin/hev-socks5-server.exe`; the shared
+library is `bin/hev-socks5-server.dll` with the import library
+`bin/hev-socks5-server.dll.lib`, it embeds the third-parts. Run `make clean`
+when switching between the executable and the shared library.
+
+On native Windows there is no daemon mode (`pid-file` only writes the process
+id), no `limit-nofile`, and no `bind-interface`/`mark`. `SIGUSR1` is replaced
+by a named event, see
+[Live updating authentication file](#live-updating-authentication-file).
+Stop the server with Ctrl+C.
 
 ## How to Use
 
@@ -58,6 +77,10 @@ main:
     - '::'
     - '127.0.0.1'
   # UDP listen port (0: random, a-b: range)
+  # A port serves one UDP ASSOCIATE with DST port 0 per client IP at a time,
+  # so a fixed port allows one and a range of N ports allows N. Others are
+  # rejected. On Windows a port serves one UDP ASSOCIATE at a time, whatever
+  # the client IP and DST port.
 # udp-port: 0
   # UDP listen address (ipv4|ipv6)
 # udp-listen-address: '::1'
@@ -80,6 +103,8 @@ main:
   domain-address-type: unspec
   # Socket mark (hex: 0x1, dec: 1, oct: 01)
   mark: 0
+  # TCP fastopen
+# tcp-fastopen: false
 
 #auth:
 # file: conf/auth.txt
@@ -88,7 +113,7 @@ main:
 
 #misc:
   # task stack size (bytes)
-# task-stack-size: 8192
+# task-stack-size: 38192
   # udp socket recv buffer (SO_RCVBUF) size (bytes)
 # udp-recv-buffer-size: 524288
   # number of udp buffers in splice, 1500 bytes per buffer.
@@ -97,10 +122,12 @@ main:
 # connect-timeout: 10000
   # TCP read-write timeout (ms)
 # tcp-read-write-timeout: 300000
+  # UDP timeout before a session is established (ms)
+# udp-new-timeout: 10000
   # UDP read-write timeout (ms)
 # udp-read-write-timeout: 60000
-  # stdout, stderr or file-path
-# log-file: stderr
+  # null, stdout, stderr or file-path
+# log-file: null
   # debug, info, warn or error
 # log-level: warn
   # If present, run as a daemon with this pid file
@@ -158,6 +185,14 @@ Send signal `SIGUSR1` to socks5 server process after the authentication file is 
 killall -SIGUSR1 hev-socks5-server
 ```
 
+On Windows, signal the named event `Local\hev-socks5-server-reload-<pid>`
+instead, for example from PowerShell:
+
+```powershell
+$pid_ = (Get-Process hev-socks5-server).Id
+[Threading.EventWaitHandle]::OpenExisting("Local\hev-socks5-server-reload-$pid_").Set()
+```
+
 ### Limit number of connections
 
 For example, limit the number of connections for `jerry` up to `2`:
@@ -197,6 +232,8 @@ opkg install hev-socks5-server
 
 ## API
 
+### C
+
 ```c
 /**
  * hev_socks5_server_main_from_file:
@@ -210,6 +247,21 @@ opkg install hev-socks5-server
  * Since: 2.6.7
  */
 int hev_socks5_server_main_from_file (const char *config_path);
+
+/**
+ * hev_socks5_server_main_from_file_with_confd:
+ * @config_path: config file path
+ * @confd_path: optional conf.d directory path
+ *
+ * Start and run the socks5 server, this function will blocks until the
+ * hev_socks5_server_quit is called or an error occurs. If @confd_path is
+ * provided and exists, YAML files in that directory are loaded in sorted
+ * order and override the main configuration.
+ *
+ * Returns: returns zero on successful, otherwise returns -1.
+ */
+int hev_socks5_server_main_from_file_with_confd (const char *config_path,
+                                                 const char *confd_path);
 
 /**
  * hev_socks5_server_main_from_str:
@@ -236,6 +288,39 @@ int hev_socks5_server_main_from_str (const unsigned char *config_str,
 void hev_socks5_server_quit (void);
 ```
 
+### Java
+
+```java
+public class Socks5Service {
+	private static native boolean Socks5StartService(String config_path);
+	private static native boolean Socks5StopService();
+	private static native boolean Socks5IsRunning();
+
+	static {
+		System.loadLibrary("hev-socks5-server");
+	}
+```
+
+### Kotlin
+
+```kt
+object Socks5Service {
+    private external fun Socks5StartService(config_path: String): Boolean
+    private external fun Socks5StopService(): Boolean
+    private external fun Socks5IsRunning(): Boolean
+
+    init {
+        System.loadLibrary("hev-socks5-server")
+    }
+}
+```
+
+Allow overriding the package and class names in `Application.mk`[^3].
+
+```makefile
+APP_CFLAGS := -DPKGNAME=hev/socks5 -DCLSNAME=Socks5Service
+```
+
 ## Use Cases
 
 ### Android App
@@ -258,3 +343,4 @@ MIT
 
 [^1]: Windows is not supported at this time.
 [^2]: See [protocol specification](https://github.com/heiher/hev-socks5-core/tree/main?tab=readme-ov-file#udp-in-tcp). The [hev-socks5-tunnel](https://github.com/heiher/hev-socks5-tunnel) and [hev-socks5-tproxy](https://github.com/heiher/hev-socks5-tproxy) clients support UDP relay over TCP.
+[^3]: See [Application.mk](https://github.com/heiher/socks5/blob/364084079be989233286af2e33048a442fd06f45/app/src/main/jni/Application.mk#L19)
