@@ -1,17 +1,17 @@
 Package: hev-socks5-server
-Version: 2.13.1-2~noble1
+Version: 2.15.0-1~noble1
 Architecture: amd64
 Maintainer: stefan <stefan@build-stretch>
-Installed-Size: 167
+Installed-Size: 181
 Depends: libc6 (>= 2.34)
 Homepage: https://github.com/heiher/hev-socks5-server
 Priority: optional
 Section: network
-Filename: pool/main/h/hev-socks5-server/hev-socks5-server_2.13.1-2~noble1_amd64.deb
-Size: 63382
-SHA256: c70a6d2bc7c0bcb6579dc5196e745b3b6ca638393817e129309d50b5e5ee68ac
-SHA1: 6650a37f3e07e7ffb9b6bb36a3f751dea8761a95
-MD5sum: 182c101fddecf95552c7f31c6a2a63ba
+Filename: pool/main/h/hev-socks5-server/hev-socks5-server_2.15.0-1~noble1_amd64.deb
+Size: 69000
+SHA256: 8c7fc5b7892b69af07ff8a1b660b7de48ae8550d7c657acf10b44045a9e12cd9
+SHA1: 0086e7de7f8c46db8b4b3e9a4adde8d3f2ddcc9a
+MD5sum: f25e0ec19be89508a88cca3364b49109
 Description: HevSocks5Server is a simple, lightweight SOCKS5 server
  HevSocks5Server is a high-performance SOCKS5 proxy server implementation
  written in C. It's designed to be lightweight, secure, and easy to configure.

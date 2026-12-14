@@ -1,0 +1,31 @@
+Package: hev-socks5-server
+Version: 2.15.0-1~buster1
+Architecture: armel
+Maintainer: stefan <stefan@build-stretch>
+Installed-Size: 184
+Depends: libc6:armel (>= 2.28)
+Homepage: https://github.com/heiher/hev-socks5-server
+Priority: optional
+Section: network
+Filename: pool/main/h/hev-socks5-server/hev-socks5-server_2.15.0-1~buster1_armel.deb
+Size: 60976
+SHA256: a2d43131d418a07875d1561c36bbab4a6bafd927aa800ca6fa37ca0a4563ec59
+SHA1: 77e2c7646519cb7d44afb2a474c4239af7531a5c
+MD5sum: 4c599bbdbabcd54953570ed09f1336af
+Description: HevSocks5Server is a simple, lightweight SOCKS5 server
+ HevSocks5Server is a high-performance SOCKS5 proxy server implementation
+ written in C. It's designed to be lightweight, secure, and easy to configure.
+ .
+ Key features include:
+  * Full SOCKS5 protocol support (RFC 1928)
+  * SOCKS4 and SOCKS4a protocol support
+  * Support for TCP and UDP forwarding
+  * Configurable authentication methods (no-auth, username/password)
+  * Multi-IP listener support (listen on multiple addresses simultaneously)
+  * YAML-based configuration
+  * IPv4 and IPv6 support
+  * Built with security and performance in mind
+ .
+ This package provides a simple yet powerful SOCKS5 proxy server suitable for
+ various networking needs, from personal privacy to enterprise solutions.
+

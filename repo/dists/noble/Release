@@ -1,26 +1,35 @@
 Codename: noble
-Date: Tue, 25 Aug 2026 11:09:38 UTC
-Architectures: amd64 arm64
+Date: Mon, 14 Dec 2026 23:27:27 UTC
+Architectures: amd64 arm64 armel
 Components: main
 Description: smeinecke/hev-socks5-server
 MD5Sum:
- 9fa105959b9ba6a8a8d49ac703d217e1 1280 main/binary-amd64/Packages
- 1f4fea61a1eea98eef93b4cb3d84f57d 767 main/binary-amd64/Packages.gz
+ 945d0f147b0051293f5c6032d3cafd33 1280 main/binary-amd64/Packages
+ f0c2d28906ce03e8fdf87163c7d816b4 768 main/binary-amd64/Packages.gz
  1b21ef4b19ba60107691cea3b6cc9175 77 main/binary-amd64/Release
- 7e8083482a252fd9811de7a62c3f5ec0 1280 main/binary-arm64/Packages
- d57be22a4fafe07c8bbecc6a0b0853b7 767 main/binary-arm64/Packages.gz
+ 2605dccf1dd6f376e268c705ad1122ac 1280 main/binary-arm64/Packages
+ 29ed1f6a4842e19093e3deef2b3bc33b 766 main/binary-arm64/Packages.gz
  cf1b3497a70f09fbeb0fd3c80f5146bd 77 main/binary-arm64/Release
+ d41d8cd98f00b204e9800998ecf8427e 0 main/binary-armel/Packages
+ 7029066c27ac6f5ef18d660d5741979a 20 main/binary-armel/Packages.gz
+ e0c5dbf00723d1790bed4fb6c7012d4a 77 main/binary-armel/Release
 SHA1:
- 258ca01dbd5258e5f65b7332c30d939b475949ce 1280 main/binary-amd64/Packages
- ff28d4dac34e4ad62330191a170767e8943fa376 767 main/binary-amd64/Packages.gz
+ b1b9381adc7328e90a1ef0c55190fc653992c60f 1280 main/binary-amd64/Packages
+ bfc42755360d940b2e1272ccf66bb24c96d968d0 768 main/binary-amd64/Packages.gz
  6910905454f3464d5f1d514afdffcdb6e022dce8 77 main/binary-amd64/Release
- f19fe3ecbc818d9a81bfb73fc73c3c306e1648a2 1280 main/binary-arm64/Packages
- ddc5bd1217086c983c6da49efde0c834322fc21e 767 main/binary-arm64/Packages.gz
+ e75b2cb45e21e3c1ddcfa06cd9259213eb3a6749 1280 main/binary-arm64/Packages
+ 52a5c89a4f06aeb4dc7516691a6521c4e546c7ae 766 main/binary-arm64/Packages.gz
  157b42f6093045e27cbe19dfb239c9b9d98de966 77 main/binary-arm64/Release
+ da39a3ee5e6b4b0d3255bfef95601890afd80709 0 main/binary-armel/Packages
+ 46c6643f07aa7f6bfe7118de926b86defc5087c4 20 main/binary-armel/Packages.gz
+ a93e89b88fbdd90491aae953cc45cf4000ace638 77 main/binary-armel/Release
 SHA256:
- bb971859a5ea62e47ae98852e9225fbd89fa29a23266742b98f33f568cb442b3 1280 main/binary-amd64/Packages
- 137b62cf92f8c646e13150a3fb75e1102ee7f18a2ec9943a4b101f42a7a0f332 767 main/binary-amd64/Packages.gz
+ c4e7c0c94124446c0e3ebbbdf8c5b848a5cc67eae9964c1430222f1cde8c3df1 1280 main/binary-amd64/Packages
+ c1391a680f49468e20deb9453e8d65a0ec7f66216e0e0b76e113c9aef33fe104 768 main/binary-amd64/Packages.gz
  cdac04cac330db4750e963250b7fe78ec0e455fc64b68f26c08c7c0b31b6f61b 77 main/binary-amd64/Release
- 87f785e684f490350a82929136f45e418a37e2016f9b9805c85b293ea7aff752 1280 main/binary-arm64/Packages
- d8eb50adfb2cde1c6dec87f2128a4b60eeaeced561eff4d512ef73bfb0109d88 767 main/binary-arm64/Packages.gz
+ a89623cb92022987a6dd547b9a76b678ecc3302a76fbddc6b9893db0947422d8 1280 main/binary-arm64/Packages
+ ddda717c67d9e95bb1468349d7ff61442002bbda0da7f219e3080b4d4eeef07f 766 main/binary-arm64/Packages.gz
  df5bb5ec0f653f03fc7e4bd5bc4bc02f53327f29fe96c6f53d765a5338e7c5e9 77 main/binary-arm64/Release
+ e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855 0 main/binary-armel/Packages
+ 59869db34853933b239f1e2219cf7d431da006aa919635478511fabbfc8849d2 20 main/binary-armel/Packages.gz
+ 64bd820bb1f06810c56f1ddb34732d8bccfcf429dcff82309afd3b6ebcf0de81 77 main/binary-armel/Release
