@@ -4,3 +4,10 @@ HevSocks5Server.xcframework
 .vscode/
 .private.key
 /.cache
+/debian/.debhelper/
+/debian/artifacts/
+/debian/files
+/debian/hev-socks5-server/
+/debian/*.debhelper
+/debian/*.debhelper.log
+/debian/*.substvars
