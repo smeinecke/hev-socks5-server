@@ -4,10 +4,15 @@
 
 Available environment variables:
 ```bash
-PORT
-LISTEN_ADDRESS
-AUTH
+PORT            # decimal TCP port
+LISTEN_ADDRESS  # single IPv4 or IPv6 listen address
+AUTH            # username:password
 ```
+
+In `AUTH`, the first colon separates the username from the password. The
+password may contain additional colons, spaces, quotes, and shell-significant
+characters; the entrypoint writes it as a properly quoted YAML `conf.d`
+override instead of editing the shipped configuration with `sed`.
 
 Prebuilt images are published to GitHub Packages:
 
