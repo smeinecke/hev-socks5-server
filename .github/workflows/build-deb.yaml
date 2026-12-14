@@ -57,16 +57,38 @@ jobs:
         run: |
           os_version="${{ inputs.flavor }}"
           echo "debian_release=${os_version##*:}" >> "$GITHUB_ENV"
+      - name: Prepare package build
+        id: package-build
+        run: |
+          set -eu
+          host_arch="${{ inputs.arch }}"
+          extra_build_deps="devscripts git dpkg-cross"
+          buildpackage_opts="--build=binary --no-sign -d"
+          if [ "$host_arch" = "armel" ]; then
+            host_arch=
+            extra_build_deps="${extra_build_deps} crossbuild-essential-armel libc6-dev-armel-cross"
+            buildpackage_opts="${buildpackage_opts} --host-arch=armel"
+          fi
+          {
+            echo "host_arch=${host_arch}"
+            echo "extra_build_deps=${extra_build_deps}"
+            echo "buildpackage_opts=${buildpackage_opts}"
+          } >> "$GITHUB_OUTPUT"
+
       - name: Build Debian packages
         uses: jtdor/build-deb-action@v1.9.1
         env:
           DEB_BUILD_OPTIONS: noautodbgsym
         with:
           docker-image: "${{ inputs.flavor }}"
-          host-arch: "${{ inputs.arch }}"
-          extra-build-deps: devscripts git dpkg-cross
-          before-build-hook: "dch --local ~${{ env.debian_release }} 'GitHub build for ${{ inputs.flavor }}'"
-          buildpackage-opts: --build=binary --no-sign -d
+          host-arch: "${{ steps.package-build.outputs.host_arch }}"
+          extra-build-deps: ${{ steps.package-build.outputs.extra_build_deps }}
+          before-build-hook: |
+            if [ "${{ inputs.arch }}" = "armel" ] && ! grep -q '^override_dh_shlibdeps:' debian/rules; then
+              printf '\noverride_dh_shlibdeps:\n\tdh_shlibdeps -- -l/usr/$(DEB_HOST_GNU_TYPE)/lib\n' >> debian/rules
+            fi
+            dch --local ~${{ env.debian_release }} 'GitHub build for ${{ inputs.flavor }}'
+          buildpackage-opts: ${{ steps.package-build.outputs.buildpackage_opts }}
           setup-hook: |
             os_version="${{ inputs.flavor }}"
             flavor=${os_version%%:*}
@@ -90,7 +112,13 @@ jobs:
               fi
             fi
 
-            if [ "$arch" != "amd64" ]; then
+            case "$os_version" in
+              debian:buster|debian:bullseye)
+                sed -i 's,deb.debian.org,archive.debian.org,g' /etc/apt/sources.list
+                ;;
+            esac
+
+            if [ "$arch" != "amd64" ] && [ "$arch" != "armel" ]; then
               dpkg --add-architecture "$arch"
               apt-get update
             fi
