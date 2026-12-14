@@ -127,6 +127,10 @@ jobs:
           sudo tar xf ${{ matrix.tool }}.tar.xz -C /opt/x-tools
           make CROSS_PREFIX=/opt/x-tools/${{ matrix.tool }}/bin/${{ matrix.tool }}- CFLAGS=${{ matrix.env.CFLAGS }} ENABLE_STATIC=1 -j`nproc`
           cp bin/hev-socks5-server hev-socks5-server-linux-${{ matrix.name }}
+      - name: Smoke test x86_64
+        if: matrix.name == 'x86_64'
+        run: |
+          python3 tests/smoke.py bin/hev-socks5-server
       - name: Upload ${{ matrix.name }}
         uses: actions/upload-artifact@v7
         with:
@@ -158,6 +162,10 @@ jobs:
         run: |
           make -j4
           copy bin\hev-socks5-server.exe hev-socks5-server-win-x64.exe
+      - name: Smoke test
+        shell: cmd
+        run: |
+          python tests\smoke.py bin\hev-socks5-server.exe
       - name: Upload x64
         uses: actions/upload-artifact@v7
         with:
@@ -189,6 +197,10 @@ jobs:
         run: |
           make -j4 ARCH=x86
           copy bin\hev-socks5-server.exe hev-socks5-server-win-x86.exe
+      - name: Smoke test
+        shell: cmd
+        run: |
+          python tests\smoke.py bin\hev-socks5-server.exe
       - name: Upload x86
         uses: actions/upload-artifact@v7
         with:
@@ -228,6 +240,25 @@ jobs:
           if-no-files-found: error
           retention-days: 1
 
+  windows-msvc-arm64-smoke:
+    name: Windows smoke (MSVC, arm64)
+    runs-on: windows-11-arm
+    needs: windows-msvc-arm64
+    timeout-minutes: 10
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+        with:
+          fetch-depth: 1
+      - name: Download arm64 artifact
+        uses: actions/download-artifact@v8
+        with:
+          name: hev-socks5-server-win-arm64.exe
+      - name: Smoke test
+        shell: pwsh
+        run: |
+          python tests\smoke.py .\hev-socks5-server-win-arm64.exe
+
   macos:
     name: macOS
     runs-on: macos-15-intel
@@ -248,6 +279,10 @@ jobs:
         run: |
           make CC=clang CFLAGS="${{ matrix.flags }}" LFLAGS="${{ matrix.flags }}" -j $(sysctl -n hw.logicalcpu)
           cp bin/hev-socks5-server hev-socks5-server-darwin-${{ matrix.name }}
+      - name: Smoke test x86_64
+        if: matrix.name == 'x86_64'
+        run: |
+          python3 tests/smoke.py bin/hev-socks5-server
       - name: Upload ${{ matrix.name }}
         uses: actions/upload-artifact@v7
         with:
@@ -270,9 +305,10 @@ jobs:
         with:
           usesh: true
           prepare: |
-            pkg install -y gmake gcc
+            pkg install -y gmake gcc python3
           run: |
             gmake
+            python3 tests/smoke.py bin/hev-socks5-server
             cp bin/hev-socks5-server hev-socks5-server-freebsd-x86_64
       - name: Upload
         uses: actions/upload-artifact@v7
@@ -294,6 +330,9 @@ jobs:
       - windows-msvc-x64
       - windows-msvc-x86
       - windows-msvc-arm64
+      - windows-msvc-arm64-smoke
+      - linux-arm64-smoke
+      - debian-package
     if: github.event_name == 'release'
     steps:
       - name: Checkout
@@ -326,6 +365,9 @@ jobs:
       - windows-msvc-x64
       - windows-msvc-x86
       - windows-msvc-arm64
+      - windows-msvc-arm64-smoke
+      - linux-arm64-smoke
+      - debian-package
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
     permissions:
       contents: write
@@ -407,6 +449,25 @@ jobs:
             tests/run.sh func
           fi
 
+  linux-arm64-smoke:
+    name: Linux smoke (arm64 artifact)
+    runs-on: ubuntu-24.04-arm
+    needs: linux
+    timeout-minutes: 10
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+        with:
+          fetch-depth: 1
+      - name: Download arm64 artifact
+        uses: actions/download-artifact@v8
+        with:
+          name: hev-socks5-server-linux-arm64
+      - name: Smoke test
+        run: |
+          chmod +x hev-socks5-server-linux-arm64
+          python3 tests/smoke.py ./hev-socks5-server-linux-arm64
+
   android:
     name: Android
     runs-on: ubuntu-latest
@@ -442,6 +503,29 @@ jobs:
       - name: Build
         run: |
           make CC=clang ENABLE_STATIC=1 -j`nproc`
+
+  debian-package:
+    name: Debian package/systemd
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+        with:
+          fetch-depth: 1
+          submodules: true
+      - name: Prepare
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y \
+            build-essential \
+            debhelper \
+            dpkg-dev \
+            fakeroot \
+            libyaml-dev
+      - name: Package and systemd integration test
+        run: |
+          tests/integration/test-debian-systemd.sh
 
   docker:
     name: Build Docker Image
@@ -496,6 +580,16 @@ jobs:
           outputs: type=image,name=ghcr.io/${{ steps.repo.outputs.repository }},push-by-digest=true,name-canonical=true,push=${{ github.event_name != 'pull_request' }}
           cache-from: type=gha,scope=${{ matrix.platform }}
           cache-to: type=gha,mode=max,scope=${{ matrix.platform }}
+      - name: Build local amd64 smoke image
+        if: matrix.platform == 'linux/amd64'
+        run: |
+          docker buildx build --load \
+            -t hev-socks5-server:ci-smoke \
+            -f docker/Dockerfile .
+      - name: Docker smoke test
+        if: matrix.platform == 'linux/amd64'
+        run: |
+          python3 tests/integration/docker_smoke.py hev-socks5-server:ci-smoke
       - name: Export Digest
         if: github.event_name != 'pull_request'
         run: |

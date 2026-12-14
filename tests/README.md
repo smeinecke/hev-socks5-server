@@ -24,6 +24,41 @@ independently. The exit code is non-zero if a functional test fails.
 Benchmarks only fail when they cannot run; numbers are reported, never
 compared with history.
 
+## Portable executable smoke test
+
+`tests/smoke.py` is a small loopback-only executable test. It does not need
+root, Linux network namespaces, or external network access:
+
+```sh
+python3 tests/smoke.py bin/hev-socks5-server
+```
+
+It checks `--version`, startup with sorted `conf.d` overrides, SOCKS5 and
+SOCKS4 TCP `CONNECT`, both UDP relay modes, username/password authentication,
+rejection of missing/wrong credentials, rejection of authenticated-mode
+SOCKS4, and YAML escaping for credentials containing spaces, colons, quotes,
+and shell-significant characters. CI runs it for native Windows x64/x86,
+macOS x86_64, FreeBSD, the Linux x86_64 artifact, and executable Linux/Windows
+arm64 artifacts.
+
+## Docker and Debian integration tests
+
+For a locally built image, the Docker smoke test verifies both the unmodified
+container configuration and the `PORT`/`LISTEN_ADDRESS`/`AUTH` entrypoint
+overrides through real SOCKS requests:
+
+```sh
+docker build -t hev-socks5-server:local -f docker/Dockerfile .
+python3 tests/integration/docker_smoke.py hev-socks5-server:local
+```
+
+On a Debian-like host with packaging tools and Docker,
+`tests/integration/test-debian-systemd.sh` builds the `.deb`, installs it in a
+disposable Debian container running real systemd, verifies the service units,
+and probes both the default service and a templated `hev-socks5-server@`
+instance over TCP and UDP. The instance also uses an auto-derived `smoke.d`
+override, matching the packaged unit's runtime behavior.
+
 ## Requirements (Ubuntu)
 
 root (the script re-executes itself through `sudo`), Python >= 3.12, a C
@@ -40,16 +75,18 @@ sudo apt-get install -y iproute2 nftables python3 build-essential
 | area | tests |
 |---|---|
 | TCP `CONNECT` | IPv4/IPv6 targets and clients, domain names, echo/upload digest/download, half-close, concurrency, idle sessions, refused/unresolvable target, reset, aborted handshakes, pipelined and byte-by-byte handshakes, `BIND`/unknown commands, garbage input |
-| UDP | `UDP ASSOCIATE` and `FWD UDP`: IPv4/IPv6, payload sizes, full cone replies, domain targets, many targets per association, concurrency, lifetime tied to the control connection, foreign senders, garbage datagrams |
+| UDP | `UDP ASSOCIATE` and `FWD UDP`: IPv4/IPv6, payload sizes, full cone replies, domain targets, many targets per association, concurrency, lifetime tied to the control connection, foreign senders, garbage and truncated datagrams |
 | authentication | username/password (valid, wrong, missing, long), auth file with several users, file precedence, `SIGUSR1` live reload (also with workers), per-user socket mark |
-| config | `listen-address`, `listen-ipv6-only`, `port`, `workers`, `tcp-fastopen`, `udp-port` (fixed/range, one association with DST port 0 per port and client IP), `udp-listen-address`, `udp-public-address-v4/v6`, `bind-address[-v4/-v6]`, `bind-interface`, `domain-address-type`, `mark`, all `misc` timeouts, buffers, `task-stack-size`, `limit-nofile`, logging |
-| process | usage/version, bad config files, `conf/main.yml`, `SIGINT`/`SIGTERM`/`SIGPIPE`/`SIGUSR1`, daemon + `pid-file` |
+| config | single/multiple `listen-address`, `listen-ipv6-only`, `port`, `workers`, `tcp-fastopen`, `udp-port` (fixed/range, one association with DST port 0 per port and client IP), `udp-listen-address`, `udp-public-address-v4/v6`, `bind-address[-v4/-v6]`, `bind-interface`, `domain-address-type`, `mark`, all `misc` timeouts, buffers, `task-stack-size`, `limit-nofile`, logging |
+| process | usage/version, bad config files, `conf/main.yml`, `conf.d` ordering/filtering/overrides/reset semantics, `SIGINT`/`SIGTERM`/`SIGPIPE`/`SIGUSR1`, daemon + `pid-file` |
 | benchmarks | TCP throughput + CPU (1 and 4 workers), UDP throughput/loss (UDP-in-UDP and UDP-in-TCP), TCP/UDP latency, connection rate (plain, pipelined, authenticated), memory per session |
 
 ## Layout
 
 ```
 tests/run.sh               entry point
+tests/smoke.py             portable loopback executable smoke test
+tests/integration/         Docker image and Debian/systemd integration probes
 tests/hevtest/             framework
   main.py                  CLI driver / discovery
   platform/base.py         platform-neutral testbed definition (topology)
